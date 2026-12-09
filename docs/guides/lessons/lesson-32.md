@@ -1,5 +1,7 @@
 # 第 32 课｜Memory 分层架构与独立服务边界
 
+[← 上一课：第 31 课](./lesson-31.md) · [返回总指南](../README.md)
+
 从 `lesson-31-checkpoint-20261206` 开始跟练。查看完整实现和本手册，可在 Compass 根目录执行：
 
 ```bash
