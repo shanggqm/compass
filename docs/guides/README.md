@@ -13,7 +13,7 @@
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | **课程在线官网**      | [学习指南](https://shanggqm.github.io/compass/learning) · [随课技术方案](https://shanggqm.github.io/compass/resources) · [课程地图](https://shanggqm.github.io/compass/course) | 理解架构思路与图解版技术方案（`/course` 为总大纲视角，工程落地以 `/resources` 和 `mai-specs/` 为准）                      | 动手前 15～20 分钟，先懂“为什么这样设计” |
 | **仓库 `mai-specs/`** | `origin/main` 下的 `mai-specs/NNN-lesson-XX-*/`                                                                                                                                | **当课唯一 SDD 规格真源**（`BRIEF.md`、`spec/PRD.md`、`design/TECH_DESIGN.md` / `.html`、专项设计与 `test/TEST_PLAN.md`） | 本课设计、编码与验收全过程               |
-| **老师源码与检查点**  | `origin/main` 与各远端 Tag（`compass/L14-complete`、`lesson-23`～`31`）                                                                                                        | 完整参考实现、排查卡点、课后复盘或单课切入的新基线                                                                        | 卡点排查、课后对照复盘、跳过中间课次时   |
+| **老师源码与检查点**  | `origin/main` 与各远端 Tag（`compass/L14-complete`、`lesson-23`～`32`）                                                                                                        | 完整参考实现、排查卡点、课后复盘或单课切入的新基线                                                                        | 卡点排查、课后对照复盘、跳过中间课次时   |
 
 ---
 
@@ -23,7 +23,7 @@
 
 1. **跑通第 14 课基线**：按 [第 14 课前完整环境搭建与系统跑通指南](./pre-lesson-14-setup.md) 完成软件环境、`.env` 安全密钥、PostgreSQL 应用库与 111,055 单零售业务库（`compass_retail`）、`my-ai-infra` 接入、模型配置及可选 Langfuse 观测，跑通 `compass/L14-complete` 并打下本地标签 `my/L14-baseline`。
 2. **熟悉模型对接与省钱策略**：按需查阅 [模型供应商接入、路由与成本控制实战指南](./model-providers.md)（覆盖 DeepSeek / OpenAI / 阿里云百炼 / OpenRouter / 兼容网关配置、自动路由与第 23 课 Embedding）。
-3. **挂载只读参考目录（强烈推荐）**：切回 `compass/L14-complete` 后，当前目录只有第 14 课及之前的 `mai-specs/`。用 `git worktree` 在同级目录挂一份指向 `origin/main` 的只读参考目录，随时查阅或复制第 15～31 课的 SDD 与参考代码：
+3. **挂载只读参考目录（强烈推荐）**：切回 `compass/L14-complete` 后，当前目录只有第 14 课及之前的 `mai-specs/`。用 `git worktree` 在同级目录挂一份指向 `origin/main` 的只读参考目录，随时查阅或复制第 15～32 课的 SDD 与参考代码：
    ```bash
    # 在 compass 根目录执行一次
    git fetch --all --tags
@@ -56,10 +56,10 @@ flowchart LR
 
 ## 四、起点选择与跨 Tag 数据库对齐原则（3 条铁律）
 
-由于远端仓库当前已发布 `v0.0.1`、`compass/L14-complete` 与 `lesson-23-checkpoint-20261122` ～ `lesson-31-checkpoint-20261206`（第 15～22 课中间缺少独立远端 Tag；第 29 / 30 课请统一使用最新修订版 `lesson-29-checkpoint-20261205` 与 `lesson-30-checkpoint-20261205`），学员主要有两种跟练节奏：
+由于远端仓库当前已发布 `v0.0.1`、`compass/L14-complete` 与 `lesson-23-checkpoint-20261122` ～ `lesson-32-checkpoint-20261209-r2`（第 15～22 课中间缺少独立远端 Tag；第 29 / 30 课请统一使用最新修订版 `lesson-29-checkpoint-20261205` 与 `lesson-30-checkpoint-20261205`），学员主要有两种跟练节奏：
 
-- **连贯演进流（推荐）**：基于 `compass/L14-complete` 切出个人分支 `my-practice`，按 `lesson-15` → `lesson-31` 逐课累加；每完成一课打个人标签 `my/LXX-done`。
-- **单课直切流（适合时间有限或跳过卡点）**：第 24～31 课任意一课，均可直接基于**上一课的远端 checkpoint Tag** 新开分支起步（具体命令写在每课独立手册的 Step 1～3）。
+- **连贯演进流（推荐）**：基于 `compass/L14-complete` 切出个人分支 `my-practice`，按 `lesson-15` → `lesson-32` 逐课累加；每完成一课打个人标签 `my/LXX-done`。
+- **单课直切流（适合时间有限或跳过卡点）**：第 24～32 课任意一课，均可直接基于**上一课的远端 checkpoint Tag** 新开分支起步（具体命令写在每课独立手册的 Step 1～3）。
 
 切换 Tag 时，数据库结构对齐遵守以下 **3 条铁律**：
 
@@ -69,7 +69,7 @@ flowchart LR
 
 ---
 
-## 五、第 15～31 课独立跟随手册索引
+## 五、第 15～32 课独立跟随手册索引
 
 > 点击任意课次，即可进入该课**唯一且完整**的按步操作手册（含起点分支、增量 `.env`、数据库迁移与 SQL、SDD 规格复制、实施拆分与业务验收）。
 
@@ -105,4 +105,6 @@ flowchart LR
 | **L30** | [第 30 课｜场景 Skill（下）：脚本协同、文件自进化与高管看板](./lessons/lesson-30.md) | 点亮 Web 看板与报告空间、`DashboardSpec` 引擎、只读 `scripts/` 硬校验与 `learned/` 受控自进化    | 个人 `my/L29-done` 或直切 `lesson-29-checkpoint-20261205` | 最新检查点 `lesson-30-checkpoint-20261205`                               |
 | **L31** | [第 31 课｜企业级 MCP 工具网关、默认数据场景接入与 MCP App](./lessons/lesson-31.md)  | 独立 `apps/mcp-gateway`（RBAC/ABAC/凭据代理/防投毒/L3 HITL/审计）、三套数据 MCP 与 Chat MCP Apps | 个人 `my/L30-done` 或直切 `lesson-30-checkpoint-20261205` | 最新远端检查点 `lesson-31-checkpoint-20261206`                           |
 
-> 第 32 课及后续课次待正式检查点发布后，将按相同格式持续新增 `lessons/lesson-32.md` 等独立跟随手册。
+### 第八篇：记忆系统
+
+[第 32 课｜Memory 分层架构与独立服务边界](./lessons/lesson-32.md) · 检查点 `lesson-32-checkpoint-20261209-r2`
