@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 25 课：长任务 Goal 治理与多 SubAgent 协同 · SDD 踩坑与调优复盘</title>
+  <style>
+    :root {
+      --bg: #f8f9f6;
+      --surface: #ffffff;
+      --surface-soft: #f2f5f0;
+      --surface-warm: #fffaf5;
+      --surface-green: #f3faf5;
+      --border: #e5eae2;
+      --border-strong: #cdd6c9;
+      --ink: #16211c;
+      --ink-secondary: #485951;
+      --ink-muted: #75877e;
+      --accent: #14532d;
+      --accent-mid: #166534;
+      --accent-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-mid: #c2410c;
+      --warn-soft: #ffedd5;
+      --danger: #b91c1c;
+      --danger-soft: #fee2e2;
+      --blue: #1e40af;
+      --blue-soft: #dbeafe;
+      --purple: #5b21b6;
+      --purple-soft: #ede9fe;
+      --amber-hl: #fef08a;
+      --green-hl: #bbf7d0;
+      --radius: 16px;
+      --radius-sm: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --font-serif: "Songti SC", "Noto Serif SC", Georgia, serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.82;
+      font-size: 15.5px;
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Inline Editorial Highlights & Wavy Underlines */
+    .hl-green {
+      background: linear-gradient(180deg, transparent 52%, rgba(187, 247, 208, 0.85) 52%);
+      padding: 0 3px;
+      font-weight: 600;
+      color: var(--ink);
+      border-radius: 2px;
+    }
+    .hl-amber {
+      background: linear-gradient(180deg, transparent 48%, rgba(254, 240, 138, 0.9) 48%);
+      padding: 0 3px;
+      font-weight: 600;
+      color: var(--ink);
+      border-radius: 2px;
+    }
+    .hl-pill {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 0.92em;
+      padding: 1px 8px;
+      border-radius: 6px;
+      margin: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .hl-pill-warn {
+      display: inline-block;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-weight: 700;
+      font-size: 0.92em;
+      padding: 1px 8px;
+      border-radius: 6px;
+      margin: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .wavy-warn {
+      text-decoration: underline wavy #dc2626;
+      text-decoration-thickness: 1.6px;
+      text-underline-offset: 4px;
+      font-weight: 600;
+      color: #7f1d1d;
+    }
+    .wavy-accent {
+      text-decoration: underline wavy #15803d;
+      text-decoration-thickness: 1.6px;
+      text-underline-offset: 4px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.84em;
+      background: rgba(22, 33, 28, 0.055);
+      color: #1f3328;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Sticky Topbar (auto-hidden inside Home /resources iframe) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(248, 249, 246, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12.5px;
+      font-weight: 800;
+    }
+    .nav-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .nav-pill:hover { background: var(--surface); border-color: var(--border); color: var(--ink); }
+    .nav-pill.active { background: var(--accent); color: #fff; }
+
+    /* Optimal Editorial Container */
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 40px 28px 96px;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .badge-green { background: var(--accent-soft); color: var(--accent); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue); }
+    .badge-purple { background: var(--purple-soft); color: var(--purple); }
+    .badge-gray { background: var(--surface-soft); color: var(--ink-secondary); }
+    .badge-p0 { background: var(--danger-soft); color: var(--danger); }
+    .badge-p1 { background: var(--warn-soft); color: var(--warn); }
+
+    /* Hero */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 42px 44px;
+      margin-bottom: 48px;
+    }
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .hero-kicker {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .hero h1 {
+      font-family: var(--font-serif);
+      font-size: 32px;
+      line-height: 1.32;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: 16px;
+      color: var(--ink);
+    }
+    .hero-tldr {
+      font-size: 16px;
+      color: var(--ink-secondary);
+      line-height: 1.85;
+      margin-bottom: 30px;
+      max-width: 780px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      padding-top: 26px;
+      border-top: 1px solid var(--border);
+    }
+    .kpi-card {
+      padding: 4px 0;
+    }
+    .kpi-num {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+      margin-bottom: 6px;
+    }
+    .kpi-label {
+      font-size: 12.8px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    /* Chapter Section Header */
+    .chapter {
+      margin-bottom: 52px;
+      scroll-margin-top: 72px;
+    }
+    .chapter-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .chapter-title-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .chapter-num {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.06em;
+    }
+    .chapter-title {
+      font-family: var(--font-serif);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Visual Canvas Card */
+    .canvas-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 30px;
+    }
+    .svg-wrap { width: 100%; overflow-x: auto; }
+    .svg-wrap svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+
+    /* Stage Tabs */
+    .stage-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 14px;
+    }
+    .tab-list { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 8px 16px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 13.8px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .tab-btn:hover { background: var(--surface-soft); color: var(--ink); }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .tab-btn.expand-all {
+      border-color: var(--border);
+      font-size: 13px;
+      padding: 7px 13px;
+    }
+    .tab-btn.expand-all.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+
+    /* Stage Panel */
+    .stage-panel {
+      display: none;
+      margin-bottom: 32px;
+    }
+    .stage-panel.active { display: block; }
+    .stage-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .stage-subtitle {
+      font-size: 16.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Two-Column Spacious Contrast */
+    .contrast-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+    }
+    .contrast-col {
+      border-radius: var(--radius);
+      padding: 26px 26px 28px;
+      border: 1px solid var(--border);
+    }
+    .contrast-col.pitfall {
+      background: var(--surface-warm);
+      border-color: #f2dcc6;
+    }
+    .contrast-col.tuning {
+      background: var(--surface-green);
+      border-color: #cde8d5;
+    }
+    .col-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed rgba(22, 33, 28, 0.12);
+    }
+    .pitfall .col-header { color: var(--warn); }
+    .tuning .col-header { color: var(--accent); }
+
+    /* Short-Phrase Mini Cards */
+    .point-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .point-card {
+      background: var(--surface);
+      border: 1px solid rgba(22, 33, 28, 0.07);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .point-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      line-height: 1.45;
+    }
+    .short-bullets {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .short-bullets li {
+      position: relative;
+      padding-left: 16px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--ink-secondary);
+    }
+    .short-bullets li::before {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 10px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+    }
+    .pitfall .short-bullets li::before { background: var(--warn-mid); }
+    .tuning .short-bullets li::before { background: var(--accent-mid); }
+
+    .stage-next-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 18px;
+    }
+    .next-stage-btn {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .next-stage-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Visual Before -> After Diff List (replaces dense table) */
+    .diff-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .diff-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      display: grid;
+      grid-template-columns: 150px 1fr 34px 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+    .diff-key {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--ink);
+    }
+    .diff-before {
+      background: var(--surface-warm);
+      border: 1px solid #f4dec8;
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13.8px;
+      line-height: 1.65;
+      color: #7c2d12;
+    }
+    .diff-arrow {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 15px;
+      justify-self: center;
+    }
+    .diff-after {
+      background: var(--surface-green);
+      border: 1px solid #cde8d5;
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13.8px;
+      line-height: 1.65;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* Editorial Quotes */
+    .quotes-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .quote-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 14px;
+      padding: 24px 28px;
+    }
+    .quote-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .quote-src {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.02em;
+    }
+    .quote-text {
+      font-family: var(--font-serif);
+      font-size: 16.5px;
+      line-height: 1.8;
+      color: var(--ink);
+      margin-bottom: 14px;
+    }
+    .quote-impact {
+      display: inline-block;
+      font-size: 13.5px;
+      color: var(--ink-secondary);
+      background: var(--surface-soft);
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+    .quote-impact strong { color: var(--accent); }
+
+    /* Evidence Grid */
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .ev-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .ev-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+    .ev-val {
+      font-size: 14.5px;
+      color: var(--ink);
+      line-height: 1.65;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Pager */
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 40px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .pager a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13.8px;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    .pager a:hover { border-color: var(--accent-mid); color: var(--accent); }
+
+    @media (max-width: 860px) {
+      .hero { padding: 28px 24px; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .contrast-grid { grid-template-columns: 1fr; }
+      .diff-row { grid-template-columns: 1fr; gap: 10px; }
+      .diff-arrow { transform: rotate(90deg); }
+      .evidence-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .topbar, .stage-tabs, .stage-next-row, .pager { display: none !important; }
+      .stage-panel { display: block !important; break-inside: avoid; }
+      body { background: #fff; }
+    }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-mark">25</span>
+        <span>Compass SDD 复盘 · 第 25 课</span>
+      </a>
+      <nav class="nav-pills" aria-label="邻近课次切换">
+        <a class="nav-pill" href="../../973-lesson-23-agentic-search/review/sdd_retrospective.html">第 23 课</a><a class="nav-pill" href="../../972-lesson-24-context-selection-compression/review/sdd_retrospective.html">第 24 课</a><a class="nav-pill active" href="#">第 25 课</a><a class="nav-pill" href="../../971-lesson-26-context-ops/review/sdd_retrospective.html">第 26 课</a><a class="nav-pill" href="../../970-lesson-27-tool-diagnosis-dynamic-assembly/review/sdd_retrospective.html">第 27 课</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-top">
+        <div class="hero-kicker">
+          <span>LESSON 25</span>
+          <span>·</span>
+          <code>Feature 983 · 983-lesson-25-long-task-context</code>
+        </div>
+        <span class="badge badge-green">已交付 · d0aa488</span>
+      </div>
+      <h1>第 25 课：长任务 Goal 治理与多 SubAgent 协同</h1>
+      <p class="hero-tldr">剥离与记忆篇冲突的散碎需求，聚焦 <span class='hl-green'>Goal 长任务控制器 + 加密跨 Run 进度账本 + 并发父子 Handoff</span>。架构评审子代理一举揪出 <span class='hl-pill-warn'>2 P0 + 10 P1</span>（死锁/单活 Run 抢占/预算重复记账/SSE 游标卡死），落地 Agent 0019 与 117 文件，通过 <span class='hl-pill'>587 单元 + 27 Goal PG + 87 旧 Runtime 回归</span>。</p>
+      <div class="kpi-grid"><div class="kpi-card"><div class="kpi-num">28 轮</div><div class="kpi-label">Codex 7 会话重构主题与长链路排障</div></div>
+<div class="kpi-card"><div class="kpi-num">2 P0 + 10 P1</div><div class="kpi-label">架构评审提前拦截死锁与主路径阻断</div></div>
+<div class="kpi-card"><div class="kpi-num">117 文件</div><div class="kpi-label">Agent 0019 + Goal/账本/Handoff 全落地</div></div>
+<div class="kpi-card"><div class="kpi-num">587 + 87</div><div class="kpi-label">Agent 587 单元 + 87 旧 Runtime 回归</div></div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">01</span>
+          <h2 class="chapter-title">SDD 协作接力路径</h2>
+        </div>
+        <span class="badge badge-gray">2026-11-21 → 2026-11-25</span>
+      </div>
+      <div class="canvas-card">
+        <div class="svg-wrap"><svg viewBox="0 0 920 76" width="920" height="76" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>
+<rect x="4" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="16" y="33" font-size="12.2" font-weight="700" fill="#14532d">1. 主题重构与 PRD</text>
+<text x="16" y="52" font-size="11.2" fill="#485951">砍记忆与产物拼图 · 聚焦 Goa…</text>
+<path d="M 211 38 L 236 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="240" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="252" y="33" font-size="12.2" font-weight="700" fill="#14532d">2. 深度架构评审</text>
+<text x="252" y="52" font-size="11.2" fill="#485951">拦下 2 P0 + 10 P1 ·…</text>
+<path d="M 447 38 L 472 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="476" y="10" width="204" height="56" rx="10" fill="#eff6ff" stroke="#1e40af" stroke-width="1.3"/>
+<text x="488" y="33" font-size="12.2" font-weight="700" fill="#1e40af">3. 核心实现与复核</text>
+<text x="488" y="52" font-size="11.2" fill="#475569">Agent 0019 · 关 6 …</text>
+<path d="M 683 38 L 708 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="712" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="724" y="33" font-size="12.2" font-weight="700" fill="#14532d">4. 真实续跑深度排障</text>
+<text x="724" y="52" font-size="11.2" fill="#485951">修复 7 项长任务边界 · 外部 …</text>
+</svg></div>
+      </div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">02</span>
+          <h2 class="chapter-title">架构演进对比：从「挂入 maintain 死锁与主流折叠」到「独立短事务抢占 + 加密账本 + JSON 子树快照」</h2>
+        </div>
+      </div>
+      <div class="canvas-card">
+        <div class="svg-wrap"><svg viewBox="0 0 920 214" width="920" height="214" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#166534"/></marker></defs>
+<rect x="6" y="8" width="416" height="198" rx="12" fill="#fffaf5" stroke="#f2dcc6"/>
+<text x="22" y="34" font-size="13.2" font-weight="700" fill="#9a3412">Before · 初版设计（隐蔽死锁与状态竞争）</text>
+<rect x="22" y="48" width="186" height="50" rx="8" fill="#fff" stroke="#dc2626"/>
+<text x="32" y="69" font-size="11.8" font-weight="700" fill="#9a3412">admit_due 挂入 ma…</text>
+<text x="32" y="88" font-size="10.8" fill="#7c2d12">单目标异常拖垮全副本 · 锁序反转…</text>
+<rect x="218" y="48" width="186" height="50" rx="8" fill="#fff" stroke="#fdba74"/>
+<text x="228" y="69" font-size="11.8" font-weight="700" fill="#9a3412">D9 主流折叠 + D10 隐…</text>
+<text x="228" y="88" font-size="10.8" fill="#7c2d12">SSE 游标空批卡死 · 审批恢复…</text>
+<text x="24" y="128" font-size="11.8" fill="#7c2d12">× 续轮 Run 占满单活约束，用户插话/改目标全遭 409 阻断</text>
+<text x="24" y="152" font-size="11.8" fill="#7c2d12">× child_budget 已自动合并，再调 absorb() …</text>
+<text x="24" y="176" font-size="11.8" fill="#7c2d12">× 去 model_lock 后并发子任务共用 self.retu…</text>
+<path d="M 432 106 L 484 106" stroke="#166534" stroke-width="2.2" marker-end="url(#arr2)"/>
+<text x="434" y="95" font-size="11.2" font-weight="700" fill="#166534">评审清雷 …</text>
+<rect x="494" y="8" width="420" height="198" rx="12" fill="#f3faf5" stroke="#cde8d5"/>
+<text x="510" y="34" font-size="13.2" font-weight="700" fill="#14532d">After · 最终落地（Goal 控制器 + 并发 …</text>
+<rect x="510" y="48" width="188" height="50" rx="8" fill="#fff" stroke="#166534"/>
+<text x="520" y="69" font-size="11.8" font-weight="700" fill="#14532d">独立短事务准入 + 用户抢占</text>
+<text x="520" y="88" font-size="10.8" fill="#485951">统一 session→run→go…</text>
+<rect x="708" y="48" width="188" height="50" rx="8" fill="#fff" stroke="#166534"/>
+<text x="718" y="69" font-size="11.8" font-weight="700" fill="#14532d">加密进度账本 + JSON 子…</text>
+<text x="718" y="88" font-size="10.8" fill="#485951">每步固定目标锚点 · 父子工具/连…</text>
+<text x="512" y="128" font-size="11.8" fill="#14532d">✓ 删除 D9/D10：主 SSE 零侵入，前端按 parentI…</text>
+<text x="512" y="152" font-size="11.8" fill="#14532d">✓ 跨 Run 复用导入完整证据依赖闭包，连接修订自动触发补查</text>
+<text x="512" y="176" font-size="11.8" fill="#14532d">✓ 账本容量扩至 256 源 / 512 KB，17 条账本去重核…</text>
+</svg></div>
+      </div>
+    </section>
+
+    <section class="chapter" id="stages-anchor">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">03</span>
+          <h2 class="chapter-title">三阶段踩坑与针对性调优</h2>
+        </div>
+        <span class="badge badge-green">点击切换阶段 · 逐段阅读不压迫</span>
+      </div>
+
+      <div class="stage-tabs" role="tablist" aria-label="SDD 阶段切换">
+        <div class="tab-list">
+          <button class="tab-btn active" data-target="prd">① 定义 PRD</button><button class="tab-btn" data-target="design">② 打磨技术方案</button><button class="tab-btn" data-target="impl">③ 实现与验收</button>
+        </div>
+        <button class="tab-btn expand-all" data-target="all">全部展开</button>
+      </div>
+
+      
+      <div class="stage-panel active" data-stage="prd">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">① 定义 PRD · 果断砍掉散碎拼图，聚焦长任务 Goal 与多 Agent 协同</div>
+          <span class="badge badge-gray">2026-11-23 → 2026-11-24 · PRD.md（AC-01～AC-10）</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>原规划混入记忆与产物，拼图稀碎</span></div>
+            <ul class="short-bullets"><li>早期规划包含记忆能力（与第八篇直接冲突）和 Artifact 持久化，导致主题分散、边界不清。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>收口为 Goal 治理 + SubAgent 协同</span></div>
+            <ul class="short-bullets"><li>砍掉记忆与产物持久化，确立双核心：<span class='hl-green'>Goal 长任务控制 + 加密进度账本</span>（跨数小时不丢目标不重做）与 <span class='hl-amber'>并发父子 Handoff</span>（缓解主 Agent 上下文焦虑）。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        <div class="stage-next-row"><button class="next-stage-btn" data-next="design">下一阶段：② 打磨技术方案 →</button></div>
+      </div>
+      <div class="stage-panel" data-stage="design">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">② 打磨技术方案 · 架构评审子代理对照源码逐行拆雷 2 P0 + 10 P1 + 12 P2</div>
+          <span class="badge badge-gray">2026-11-24 · design_review.md（独立架构评审 Agent）</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p0">P0</span><span>用户插话/改目标与单活 Run 冲突卡死</span></div>
+            <ul class="short-bullets"><li><code>uq_agent_run_active</code> 限每会话单活 Run，续轮 0.5s 抢占致用户提交全报 409；用户 Run 未写 <code>goal_id</code> 还会让 <code>last_settled_run_id</code> 永久卡死目标。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p0">P0</span><span>续轮扫描挂 maintain 引发副本瘫痪与死锁</span></div>
+            <ul class="short-bullets"><li><code>maintain</code> 任意异常即置 <code>owner_healthy=False</code> 中断全副本 Run；<code>admit_due</code> 与 <code>finish</code> 锁序相反（goal→session vs session→run→goal）直接触发 PG 死锁。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>预算双记、并发覆盖与游标/目录破坏</span></div>
+            <ul class="short-bullets"><li><code>child_budget</code> finally 已回并，再调 <code>absorb()</code> 致双倍记账；去 <code>model_lock</code> 致 <code>self.returned</code> 并发覆盖；D10 隐藏 <code>todo_write</code> 触发 <code>tool_catalog_changed</code>；D9 主流折叠使空批 SSE 游标死循环。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>确立用户抢占与统一短事务锁序</span></div>
+            <ul class="short-bullets"><li>会话内所有新 Run 均绑 <code>goal_id</code>，用户提交可抢占 created 续轮或在 gate 边界停 running 续轮；<code>admit_due</code> 独立故障隔离，按单目标短事务严守 <span class='hl-green'>session → run → goal</span> 锁序。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>果断删除 D9/D10，收敛最小可靠设计</span></div>
+            <ul class="short-bullets"><li>保留 <code>todo_write</code> 稳定工具目录；放弃主流折叠，改由前端按 <code>parentId</code> 分组 + 独立 JSON 快照接口 <code>GET /runs/{run_id}/children/{child_id}</code>。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>闭合跨 Run 账本来源与每轮权限复核</span></div>
+            <ul class="short-bullets"><li>账本存解析后 <code>source_refs</code>，每个 Run 首次装配锚点均按当前权限实时过滤并缓存；<code>agent/main</code> 规范升级 <code>0018 → 0019</code>。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        <div class="stage-next-row"><button class="next-stage-btn" data-next="impl">下一阶段：③ 实现与验收 →</button></div>
+      </div>
+      <div class="stage-panel" data-stage="impl">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">③ 实现与验收 · 关闭 6 P1 代码缺陷与 7 项长任务真实续跑边界</div>
+          <span class="badge badge-gray">2026-11-24 → 2026-11-25 · code_review.md + IMPLEMENTATION.md</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>6 项 P1 涉及越权委派、UNION 与取消冲突</span></div>
+            <ul class="short-bullets"><li>子任务曾可能越过父工具/连接范围；跨轮复用缺父证据闭包；大查询超 200 行触发成功事件上限；模型自写跨表 <code>UNION</code> 退化为临时来源致刷新不可回看；取消时 outbox 未追上投影报 <code>delivery_conflict</code>。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>长任务续跑暴露 7 项生产级深水坑</span></div>
+            <ul class="short-bullets"><li>默认 16 条术语叠加证据触发 <code>ledger_source_limit</code>；暂停续轮错报 <code>internal_error</code>；14 万字节大历史单次 2048-token 摘要截断引发 <code>context_limit</code>；数据库关闭后取消误标清理未知。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>外部模型额度耗尽（HTTP 402）</span></div>
+            <ul class="short-bullets"><li>追加的两条真实首页续跑在最终验证时遇供应商返回 <code>402 insufficient_balance_error</code>，立即停止重试并如实登记未通过状态。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>全量关闭 6 P1 与 7 项长任务边界</span></div>
+            <ul class="short-bullets"><li>父子范围严格求交集；<code>UNION</code> 逐叶建 witness；账本扩容至 <span class='hl-pill'>256 源 / 512 KB</span> 且同操作先去重核权（17 条仅 <span class='hl-pill'>0.39s</span>）；大历史改按输出预算分批摘要；数据库读完标记 <code>settled_on_return</code>。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>全栈测试与旧 Runtime 扩大回归全过</span></div>
+            <ul class="short-bullets"><li>Agent <span class='hl-pill'>587</span> 单元 + Goal PG <span class='hl-pill'>27</span> + 旧 Runtime 扩大回归 <span class='hl-pill'>87/87</span>（139.25s）+ Web <span class='hl-pill'>176</span> + 浏览器 <span class='hl-pill'>5</span> + 真实模型首轮决策 <span class='hl-pill'>7</span> 全通过。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        
+      </div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">04</span>
+          <h2 class="chapter-title">关键决策 Before → After 对照</h2>
+        </div>
+      </div>
+      <div class="diff-list"><div class="diff-row">
+          <div class="diff-key">需求范围</div>
+          <div class="diff-before">记忆 + 产物持久化 + 零散子任务</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">Goal 长任务控制器 + 加密跨 Run 账本 + 并发父子 Handoff</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">续轮调度与锁序</div>
+          <div class="diff-before">挂入 maintain 批量事务，锁序与 finish 反转</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">独立任务单目标短事务 + 统一 session→run→goal 锁序 + 用户抢占</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">子任务轨迹呈现</div>
+          <div class="diff-before">D9 服务端主流折叠 + D10 隐藏 todo_write</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">删 D9/D10：主 SSE 零侵入，前端分组 + JSON 子树快照接口</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">账本容量与核权</div>
+          <div class="diff-before">16 来源上限 + 逐条重复查库核权</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">256 源 / 512 KB + 同操作去重实时核权（17 条仅 0.39s）</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">大历史与取消边界</div>
+          <div class="diff-before">14 万字节单次 2048 token 截断 + 读完取消标未知</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">按输出预算分批交接 + settled_on_return 确定性结算</div>
+        </div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">05</span>
+          <h2 class="chapter-title">关键转折点与决策摘录</h2>
+        </div>
+      </div>
+      <div class="quotes-stack"><div class="quote-card">
+          <div class="quote-top"><span class="quote-src">用户 · 主题重构纠偏（11-23）</span></div>
+          <div class="quote-text">拼图太稀碎了。重点应该在超长运行任务（Goal）+ SubAgent 调度协同缓解主 Agent 上下文焦虑，产物放这课确实牵强。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>果断剥离记忆与产物持久化，锁定 Feature 983 的清晰架构重心。</div>
+        </div>
+<div class="quote-card">
+          <div class="quote-top"><span class="quote-src">架构评审 Agent · P0 阻断预警（11-24）</span></div>
+          <div class="quote-text">admit_due 挂进 maintain 后，一个已删除会话上的 open goal 就能让整个副本失去 owner_healthy；锁顺序与 finish 相反会直接触发 PG 死锁。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>在零编码成本阶段提前消灭生产级死锁与副本雪崩隐患。</div>
+        </div>
+<div class="quote-card">
+          <div class="quote-top"><span class="quote-src">用户 · 验证前门控（11-24）</span></div>
+          <div class="quote-text">保留两个案例：一个归因分析，一个先分析归因再制定两周经营方案；先输出 prompt 让我确认后再干。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>通过真实复杂归因续跑反推出账本 256 源扩容、分批摘要与取消边界等 7 项硬修复。</div>
+        </div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">06</span>
+          <h2 class="chapter-title">量化验证与交付证据</h2>
+        </div>
+      </div>
+      <div class="evidence-grid"><div class="ev-card"><div class="ev-label">设计评审拦截</div><div class="ev-val">2 P0 + 10 P1 + 12 P2 全部在编码前修订闭环</div></div>
+<div class="ev-card"><div class="ev-label">数据库与代码规模</div><div class="ev-val">Agent 0018 → 0019 · 117 实现文件 SHA-256 指纹留档</div></div>
+<div class="ev-card"><div class="ev-label">自动化与回归</div><div class="ev-val">Agent 587 / Goal PG 27 / 旧 Runtime 87 (139.25s) / Web 176 / E2E 5</div></div>
+<div class="ev-card"><div class="ev-label">真实运行性能</div><div class="ev-val">17 条账本去重核权 0.39s · 7 项真模型首轮决策通过</div></div></div>
+    </section>
+
+    <nav class="pager" aria-label="上下课导航">
+      <a href="../../972-lesson-24-context-selection-compression/review/sdd_retrospective.html">← 上一课：第 24 课</a>
+      <a href="../../971-lesson-26-context-ops/review/sdd_retrospective.html">下一课：第 26 课 →</a>
+    </nav>
+  </main>
+  
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.tab-btn');
+      const panels = document.querySelectorAll('.stage-panel');
+
+      function activate(key) {
+        tabs.forEach(t => t.classList.toggle('active', t.dataset.target === key));
+        if (key === 'all') {
+          panels.forEach(p => p.classList.add('active'));
+        } else {
+          panels.forEach(p => p.classList.toggle('active', p.dataset.stage === key));
+        }
+      }
+
+      tabs.forEach(btn => {
+        btn.addEventListener('click', () => activate(btn.dataset.target));
+      });
+
+      document.querySelectorAll('.next-stage-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activate(btn.dataset.next);
+          document.getElementById('stages-anchor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+    })();
+  </script>
+
+</body>
+</html>

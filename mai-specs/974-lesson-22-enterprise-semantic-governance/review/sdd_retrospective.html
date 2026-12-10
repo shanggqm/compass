@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 22 课：企业经营语义治理与指标工作台 · SDD 踩坑与调优复盘</title>
+  <style>
+    :root {
+      --bg: #f8f9f6;
+      --surface: #ffffff;
+      --surface-soft: #f2f5f0;
+      --surface-warm: #fffaf5;
+      --surface-green: #f3faf5;
+      --border: #e5eae2;
+      --border-strong: #cdd6c9;
+      --ink: #16211c;
+      --ink-secondary: #485951;
+      --ink-muted: #75877e;
+      --accent: #14532d;
+      --accent-mid: #166534;
+      --accent-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-mid: #c2410c;
+      --warn-soft: #ffedd5;
+      --danger: #b91c1c;
+      --danger-soft: #fee2e2;
+      --blue: #1e40af;
+      --blue-soft: #dbeafe;
+      --purple: #5b21b6;
+      --purple-soft: #ede9fe;
+      --amber-hl: #fef08a;
+      --green-hl: #bbf7d0;
+      --radius: 16px;
+      --radius-sm: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --font-serif: "Songti SC", "Noto Serif SC", Georgia, serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.82;
+      font-size: 15.5px;
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Inline Editorial Highlights & Wavy Underlines */
+    .hl-green {
+      background: linear-gradient(180deg, transparent 52%, rgba(187, 247, 208, 0.85) 52%);
+      padding: 0 3px;
+      font-weight: 600;
+      color: var(--ink);
+      border-radius: 2px;
+    }
+    .hl-amber {
+      background: linear-gradient(180deg, transparent 48%, rgba(254, 240, 138, 0.9) 48%);
+      padding: 0 3px;
+      font-weight: 600;
+      color: var(--ink);
+      border-radius: 2px;
+    }
+    .hl-pill {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 0.92em;
+      padding: 1px 8px;
+      border-radius: 6px;
+      margin: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .hl-pill-warn {
+      display: inline-block;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-weight: 700;
+      font-size: 0.92em;
+      padding: 1px 8px;
+      border-radius: 6px;
+      margin: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .wavy-warn {
+      text-decoration: underline wavy #dc2626;
+      text-decoration-thickness: 1.6px;
+      text-underline-offset: 4px;
+      font-weight: 600;
+      color: #7f1d1d;
+    }
+    .wavy-accent {
+      text-decoration: underline wavy #15803d;
+      text-decoration-thickness: 1.6px;
+      text-underline-offset: 4px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.84em;
+      background: rgba(22, 33, 28, 0.055);
+      color: #1f3328;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Sticky Topbar (auto-hidden inside Home /resources iframe) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(248, 249, 246, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12.5px;
+      font-weight: 800;
+    }
+    .nav-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .nav-pill:hover { background: var(--surface); border-color: var(--border); color: var(--ink); }
+    .nav-pill.active { background: var(--accent); color: #fff; }
+
+    /* Optimal Editorial Container */
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 40px 28px 96px;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .badge-green { background: var(--accent-soft); color: var(--accent); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue); }
+    .badge-purple { background: var(--purple-soft); color: var(--purple); }
+    .badge-gray { background: var(--surface-soft); color: var(--ink-secondary); }
+    .badge-p0 { background: var(--danger-soft); color: var(--danger); }
+    .badge-p1 { background: var(--warn-soft); color: var(--warn); }
+
+    /* Hero */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 42px 44px;
+      margin-bottom: 48px;
+    }
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .hero-kicker {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .hero h1 {
+      font-family: var(--font-serif);
+      font-size: 32px;
+      line-height: 1.32;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: 16px;
+      color: var(--ink);
+    }
+    .hero-tldr {
+      font-size: 16px;
+      color: var(--ink-secondary);
+      line-height: 1.85;
+      margin-bottom: 30px;
+      max-width: 780px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      padding-top: 26px;
+      border-top: 1px solid var(--border);
+    }
+    .kpi-card {
+      padding: 4px 0;
+    }
+    .kpi-num {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+      margin-bottom: 6px;
+    }
+    .kpi-label {
+      font-size: 12.8px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    /* Chapter Section Header */
+    .chapter {
+      margin-bottom: 52px;
+      scroll-margin-top: 72px;
+    }
+    .chapter-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .chapter-title-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .chapter-num {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.06em;
+    }
+    .chapter-title {
+      font-family: var(--font-serif);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Visual Canvas Card */
+    .canvas-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 30px;
+    }
+    .svg-wrap { width: 100%; overflow-x: auto; }
+    .svg-wrap svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+
+    /* Stage Tabs */
+    .stage-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 14px;
+    }
+    .tab-list { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 8px 16px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 13.8px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .tab-btn:hover { background: var(--surface-soft); color: var(--ink); }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .tab-btn.expand-all {
+      border-color: var(--border);
+      font-size: 13px;
+      padding: 7px 13px;
+    }
+    .tab-btn.expand-all.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+
+    /* Stage Panel */
+    .stage-panel {
+      display: none;
+      margin-bottom: 32px;
+    }
+    .stage-panel.active { display: block; }
+    .stage-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .stage-subtitle {
+      font-size: 16.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Two-Column Spacious Contrast */
+    .contrast-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+    }
+    .contrast-col {
+      border-radius: var(--radius);
+      padding: 26px 26px 28px;
+      border: 1px solid var(--border);
+    }
+    .contrast-col.pitfall {
+      background: var(--surface-warm);
+      border-color: #f2dcc6;
+    }
+    .contrast-col.tuning {
+      background: var(--surface-green);
+      border-color: #cde8d5;
+    }
+    .col-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed rgba(22, 33, 28, 0.12);
+    }
+    .pitfall .col-header { color: var(--warn); }
+    .tuning .col-header { color: var(--accent); }
+
+    /* Short-Phrase Mini Cards */
+    .point-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .point-card {
+      background: var(--surface);
+      border: 1px solid rgba(22, 33, 28, 0.07);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .point-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      line-height: 1.45;
+    }
+    .short-bullets {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .short-bullets li {
+      position: relative;
+      padding-left: 16px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--ink-secondary);
+    }
+    .short-bullets li::before {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 10px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+    }
+    .pitfall .short-bullets li::before { background: var(--warn-mid); }
+    .tuning .short-bullets li::before { background: var(--accent-mid); }
+
+    .stage-next-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 18px;
+    }
+    .next-stage-btn {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .next-stage-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Visual Before -> After Diff List (replaces dense table) */
+    .diff-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .diff-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      display: grid;
+      grid-template-columns: 150px 1fr 34px 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+    .diff-key {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--ink);
+    }
+    .diff-before {
+      background: var(--surface-warm);
+      border: 1px solid #f4dec8;
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13.8px;
+      line-height: 1.65;
+      color: #7c2d12;
+    }
+    .diff-arrow {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 15px;
+      justify-self: center;
+    }
+    .diff-after {
+      background: var(--surface-green);
+      border: 1px solid #cde8d5;
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13.8px;
+      line-height: 1.65;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* Editorial Quotes */
+    .quotes-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .quote-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 14px;
+      padding: 24px 28px;
+    }
+    .quote-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .quote-src {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.02em;
+    }
+    .quote-text {
+      font-family: var(--font-serif);
+      font-size: 16.5px;
+      line-height: 1.8;
+      color: var(--ink);
+      margin-bottom: 14px;
+    }
+    .quote-impact {
+      display: inline-block;
+      font-size: 13.5px;
+      color: var(--ink-secondary);
+      background: var(--surface-soft);
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+    .quote-impact strong { color: var(--accent); }
+
+    /* Evidence Grid */
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .ev-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .ev-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+    .ev-val {
+      font-size: 14.5px;
+      color: var(--ink);
+      line-height: 1.65;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Pager */
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 40px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .pager a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13.8px;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    .pager a:hover { border-color: var(--accent-mid); color: var(--accent); }
+
+    @media (max-width: 860px) {
+      .hero { padding: 28px 24px; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .contrast-grid { grid-template-columns: 1fr; }
+      .diff-row { grid-template-columns: 1fr; gap: 10px; }
+      .diff-arrow { transform: rotate(90deg); }
+      .evidence-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .topbar, .stage-tabs, .stage-next-row, .pager { display: none !important; }
+      .stage-panel { display: block !important; break-inside: avoid; }
+      body { background: #fff; }
+    }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-mark">22</span>
+        <span>Compass SDD 复盘 · 第 22 课</span>
+      </a>
+      <nav class="nav-pills" aria-label="邻近课次切换">
+        <a class="nav-pill" href="../../984-lesson-20-production-agent-runtime/review/sdd_retrospective.html">第 20 课</a><a class="nav-pill" href="../../975-lesson-21-context-runtime-promptops/review/sdd_retrospective.html">第 21 课</a><a class="nav-pill active" href="#">第 22 课</a><a class="nav-pill" href="../../973-lesson-23-agentic-search/review/sdd_retrospective.html">第 23 课</a><a class="nav-pill" href="../../972-lesson-24-context-selection-compression/review/sdd_retrospective.html">第 24 课</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-top">
+        <div class="hero-kicker">
+          <span>LESSON 22</span>
+          <span>·</span>
+          <code>Feature 974 · 974-lesson-22-enterprise-semantic-governance</code>
+        </div>
+        <span class="badge badge-green">工程复评通过 · 98bda8b</span>
+      </div>
+      <h1>第 22 课：企业经营语义治理与指标工作台</h1>
+      <p class="hero-tldr">构建多租户、多部门通用经营语义层：Web 管理 <span class='hl-green'>实体 / 术语 / 指标三类资产与双人审批绑定</span>，Agent 通过通用工具发现、消歧、受控取数与对话沉淀草稿。两轮评审消除 <span class='hl-pill'>5 处运行时耦合 + 14 项治理与查询缺陷</span>，220 道真实 Chat 题识别 <span class='hl-pill'>99%</span>、消歧 <span class='hl-pill'>98%</span>。</p>
+      <div class="kpi-grid"><div class="kpi-card"><div class="kpi-num">59 轮</div><div class="kpi-label">Codex 17 会话全链路打磨与复核</div></div>
+<div class="kpi-card"><div class="kpi-num">99% / 98%</div><div class="kpi-label">220 真题识别 99/100 · 消歧 98/100</div></div>
+<div class="kpi-card"><div class="kpi-num">100/100</div><div class="kpi-label">正式绑定 SQL 与独立预期全匹配</div></div>
+<div class="kpi-card"><div class="kpi-num">509 + 141</div><div class="kpi-label">Agent 单元 509 + PG 集成 141 通过</div></div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">01</span>
+          <h2 class="chapter-title">SDD 协作接力路径</h2>
+        </div>
+        <span class="badge badge-gray">2026-11-17 → 2026-11-22</span>
+      </div>
+      <div class="canvas-card">
+        <div class="svg-wrap"><svg viewBox="0 0 920 76" width="920" height="76" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>
+<rect x="4" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="16" y="33" font-size="12.2" font-weight="700" fill="#14532d">1. 语义内容与通用 PRD</text>
+<text x="16" y="52" font-size="11.2" fill="#485951">三类资产 + 高保真原型 + 拒绝…</text>
+<path d="M 211 38 L 236 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="240" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="252" y="33" font-size="12.2" font-weight="700" fill="#14532d">2. 架构通用性评审</text>
+<text x="252" y="52" font-size="11.2" fill="#485951">拆解 5 处耦合 · 要求三租户换…</text>
+<path d="M 447 38 L 472 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="476" y="10" width="204" height="56" rx="10" fill="#eff6ff" stroke="#1e40af" stroke-width="1.3"/>
+<text x="488" y="33" font-size="12.2" font-weight="700" fill="#1e40af">3. 治理与运行实现</text>
+<text x="488" y="52" font-size="11.2" fill="#475569">Web 0008 / Agent …</text>
+<path d="M 683 38 L 708 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="712" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="724" y="33" font-size="12.2" font-weight="700" fill="#14532d">4. 双轮代码复评与实测</text>
+<text x="724" y="52" font-size="11.2" fill="#485951">关 3 P1 + 9 缺陷 · 2…</text>
+</svg></div>
+      </div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">02</span>
+          <h2 class="chapter-title">架构演进对比：从「硬编码部门规则与死板阻断」到「分层语义库 + 通用工具 + 弹性消歧」</h2>
+        </div>
+      </div>
+      <div class="canvas-card">
+        <div class="svg-wrap"><svg viewBox="0 0 920 214" width="920" height="214" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#166534"/></marker></defs>
+<rect x="6" y="8" width="416" height="198" rx="12" fill="#fffaf5" stroke="#f2dcc6"/>
+<text x="22" y="34" font-size="13.2" font-weight="700" fill="#9a3412">Before · 既有耦合与初版过严约束</text>
+<rect x="22" y="48" width="186" height="50" rx="8" fill="#fff" stroke="#dc2626"/>
+<text x="32" y="69" font-size="11.8" font-weight="700" fill="#9a3412">profiles.py 部门工…</text>
+<text x="32" y="88" font-size="10.8" fill="#7c2d12">finance 仅留 databa…</text>
+<rect x="218" y="48" width="186" height="50" rx="8" fill="#fff" stroke="#fdba74"/>
+<text x="228" y="69" font-size="11.8" font-weight="700" fill="#9a3412">缺绑定直接拒绝全查询</text>
+<text x="228" y="88" font-size="10.8" fill="#7c2d12">业务分支散落 Python · 仅…</text>
+<text x="24" y="128" font-size="11.8" fill="#7c2d12">× 零售列名/区域假设硬编码在适配器，换业务域即失效</text>
+<text x="24" y="152" font-size="11.8" fill="#7c2d12">× 未点名资产时首包全空，缺正式绑定连授权明细也一并拒查</text>
+<text x="24" y="176" font-size="11.8" fill="#7c2d12">× 正式指标易被模型旁路改写开放 SQL，跨期漏算单期渠道</text>
+<path d="M 432 106 L 484 106" stroke="#166534" stroke-width="2.2" marker-end="url(#arr2)"/>
+<text x="434" y="95" font-size="11.2" font-weight="700" fill="#166534">通用化重构</text>
+<rect x="494" y="8" width="420" height="198" rx="12" fill="#f3faf5" stroke="#cde8d5"/>
+<text x="510" y="34" font-size="13.2" font-weight="700" fill="#14532d">After · 最终落地（Registry + 通用工…</text>
+<rect x="510" y="48" width="188" height="50" rx="8" fill="#fff" stroke="#166534"/>
+<text x="520" y="69" font-size="11.8" font-weight="700" fill="#14532d">Web 语义工作台 + 双人审…</text>
+<text x="520" y="88" font-size="10.8" fill="#485951">实体/术语/指标 CRUD + 批…</text>
+<rect x="708" y="48" width="188" height="50" rx="8" fill="#fff" stroke="#166534"/>
+<text x="718" y="69" font-size="11.8" font-weight="700" fill="#14532d">Agent Registry …</text>
+<text x="718" y="88" font-size="10.8" fill="#485951">按授权/版本固定清单 · 消歧/自…</text>
+<text x="512" y="128" font-size="11.8" fill="#14532d">✓ 同一镜像/工具/提示词接入第三自定义租户全链路通过</text>
+<text x="512" y="152" font-size="11.8" fill="#14532d">✓ 缺绑定只限正式取数，明细与用户自填算法可继续执行</text>
+<text x="512" y="176" font-size="11.8" fill="#14532d">✓ 识别 99/100、消歧 98/100、正式 SQL 100/…</text>
+</svg></div>
+      </div>
+    </section>
+
+    <section class="chapter" id="stages-anchor">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">03</span>
+          <h2 class="chapter-title">三阶段踩坑与针对性调优</h2>
+        </div>
+        <span class="badge badge-green">点击切换阶段 · 逐段阅读不压迫</span>
+      </div>
+
+      <div class="stage-tabs" role="tablist" aria-label="SDD 阶段切换">
+        <div class="tab-list">
+          <button class="tab-btn active" data-target="prd">① 定义 PRD</button><button class="tab-btn" data-target="design">② 打磨技术方案</button><button class="tab-btn" data-target="impl">③ 实现与验收</button>
+        </div>
+        <button class="tab-btn expand-all" data-target="all">全部展开</button>
+      </div>
+
+      
+      <div class="stage-panel active" data-stage="prd">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">① 定义 PRD · 坚持通用分层抽象，确立弹性消歧与权责边界</div>
+          <span class="badge badge-gray">2026-11-17 → 2026-11-21 · SEMANTIC_CONTENT_PRD + 主 PRD + METRIC_WORKSPACE.html</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>方案倾向为具体业务案例打补丁</span></div>
+            <ul class="short-bullets"><li>初稿把具体零售口径规则和示例逻辑写进系统主链，存在为单个案例定制分支的风险。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>缺绑定一刀切拒查体验过硬</span></div>
+            <ul class="short-bullets"><li>用户点名某指标但尚未配置可执行绑定时，系统直接拒绝整轮查询，阻断了查看授权明细或自行补充算法的路径。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>确立“表抽象 + 工具 + SOP”三层法</span></div>
+            <ul class="short-bullets"><li>先由 <code>SEMANTIC_CONTENT_PRD.md</code> 定义术语/指标/实体关系，再以 <span class='hl-green'>分层 PG/JSONB 表 + 通用工具 + PromptOps SOP</span> 承载全部规则，严禁案例分支。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>补齐弹性消歧与分级编辑权限</span></div>
+            <ul class="short-bullets"><li>清晰口径直用、歧义弹确认卡并支持 <span class='hl-amber'>“都不合适”自填算法</span>；缺绑定仅限制正式取数，明细继续可查；个人/租户管理员各管各自范围。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        <div class="stage-next-row"><button class="next-stage-btn" data-next="design">下一阶段：② 打磨技术方案 →</button></div>
+      </div>
+      <div class="stage-panel" data-stage="design">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">② 打磨技术方案 · 架构通用性评审拆解 5 处现网耦合，设定换域移植红线</div>
+          <span class="badge badge-gray">2026-11-19 → 2026-11-20 · design_review.md（对照 d5d36e5）</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>现网 5 处耦合阻断语义层通用接入</span></div>
+            <ul class="short-bullets"><li><code>profiles.py</code> 把 <code>finance</code> 限死在 <code>database_query</code>；<code>pipeline.py</code> 仅靠 4 个中文词拼接指代；<code>retail_access_refs.py</code> 硬编码零售列名与区域。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>交付层只认 database_query 与固定单位</span></div>
+            <ul class="short-bullets"><li><code>turn.py</code> 与 <code>delivery.py</code> 忽略 <code>query_metric</code> 观测，且把不可加比率当作可加总计处理。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>技术方案混入业务故事且漏画全表</span></div>
+            <ul class="short-bullets"><li>初版方案把产品案例背景和资产持久化混写，缺少自然语言改/建指标与上下文数据库拉取路径全景。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>全面解耦装配、授权与交付契约</span></div>
+            <ul class="short-bullets"><li>改为服务端授权 + 阶段能力装配；执行绑定声明连接授权能力；<span class='hl-green'>查询与交付共用授权结果引用、聚合与单位声明</span>。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>引入“第三租户换域移植”硬验收</span></div>
+            <ul class="short-bullets"><li>要求在 <span class='hl-amber'>同一应用镜像、工具 Schema 与提示词版本</span> 下接入全新表名、单位与部门的第三租户复测，以实证检验架构通用性。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        <div class="stage-next-row"><button class="next-stage-btn" data-next="impl">下一阶段：③ 实现与验收 →</button></div>
+      </div>
+      <div class="stage-panel" data-stage="impl">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">③ 实现与验收 · 双轮代码复评清零 14 项深层缺陷，220 真题实测达标</div>
+          <span class="badge badge-gray">2026-11-20 → 2026-11-22 · code_review.md + IMPLEMENTATION.md</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>未点名资产时首包为空与补查死板</span></div>
+            <ul class="short-bullets"><li>问题未出现资产名时部门语义完全缺席；补查曾依赖文本出现两个日期，且把重试限死在两个工具。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>正式指标旁路、撤权泄露与重放扣预算</span></div>
+            <ul class="short-bullets"><li>模型曾把已解析正式指标改写开放 SQL；权限收窄后私人草稿仍可读；恢复目录检索重复扣减搜索轮次；跨期对比漏算仅对照期出现的渠道。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>0016 策略指纹阻塞与并发取消占名额</span></div>
+            <ul class="short-bullets"><li>旧库指纹拒收新版消费者；高并发取消后已完成外部调用仍占名额；Turbo 漏透传 6 个沙箱环境变量致首跑集成鉴权失败。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>首包补位、40 场景 SOP 与状态闭环</span></div>
+            <ul class="short-bullets"><li>三类资产按范围稳定补位首包；40 场景独立 SOP 按需按代次装载；<span class='hl-green'>Run 锁定正式查询状态阻断旁路 SQL</span>；跨期全量对齐两期分组并区分空集与缺报。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>数据库 0008/0018 与批量授权落地</span></div>
+            <ul class="short-bullets"><li>Web 升至 0008（29 项 PG 集成）、Agent 升至 0018（清指纹锁登记）；<code>test:integration</code> 纳入 6 项沙箱变量后 <span class='hl-pill'>141/141</span> 通过。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>220 真题 + 第三租户端到端验收</span></div>
+            <ul class="short-bullets"><li>识别 <span class='hl-pill'>99/100</span>、消歧 <span class='hl-pill'>98/100</span>、复杂任务 <span class='hl-pill'>19/20</span>（如实记录 C009 地点条件误带入总额）、正式 SQL <span class='hl-pill'>100/100</span>、越权 <span class='hl-pill'>20/20</span> 阻断；第三租户自建表与灰度回切全通过。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        
+      </div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">04</span>
+          <h2 class="chapter-title">关键决策 Before → After 对照</h2>
+        </div>
+      </div>
+      <div class="diff-list"><div class="diff-row">
+          <div class="diff-key">架构扩展性</div>
+          <div class="diff-before">部门/零售规则散落 Python 分支，仅 4 场景模板</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">PG/JSONB 分层语义库 + 40 场景 SOP，第三租户零代码接入</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">缺绑定与消歧策略</div>
+          <div class="diff-before">缺执行绑定即整轮拒查，易绕道开放 SQL</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">清晰直用、歧义自选/自填算法、缺绑定仍查明细、正式态禁旁路 SQL</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">语义首包与补查</div>
+          <div class="diff-before">未点名资产首包为空，补查依赖双日期启发式</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">按成员/版本偏好/场景稳定补位，相对与明确时间统一入口</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">跨期与报告核验</div>
+          <div class="diff-before">漏算单期渠道，比率误合计，单位硬编码</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">两期全分组对齐 + 聚合/单位声明校验 + 结构化一次自修复</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">治理与授权</div>
+          <div class="diff-before">单条配置，权限收窄后草稿/等待卡残留</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">双人审批 + 灰度回切 + 部门/成员批量授权 + 全路径实时复核</div>
+        </div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">05</span>
+          <h2 class="chapter-title">关键转折点与决策摘录</h2>
+        </div>
+      </div>
+      <div class="quotes-stack"><div class="quote-card">
+          <div class="quote-top"><span class="quote-src">用户 · 架构通用性底线（11-17）</span></div>
+          <div class="quote-text">我不希望为了非常具体的案例让架构变得定制或打补丁。语义层就是业务抽象进分层表，上层是工具抽象，剩下的是系统提示词 SOP 约束。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>直接定型“分层表 + 通用工具 + PromptOps SOP”架构，并促成第三租户换域移植测试。</div>
+        </div>
+<div class="quote-card">
+          <div class="quote-top"><span class="quote-src">用户 · 缺绑定与消歧纠偏（11-21）</span></div>
+          <div class="quote-text">口径清楚让模型直接用，有歧义让用户选，也能选‘都不合适’自己补充算法。缺绑定只影响正式取数，能查的明细继续查。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>打破一刀切拒查，实现三态弹性消歧与自填算法恢复路径。</div>
+        </div>
+<div class="quote-card">
+          <div class="quote-top"><span class="quote-src">用户 · 技术文档定位纠偏（11-22）</span></div>
+          <div class="quote-text">这是一个技术方案文档，不是产品需求文档……聚焦在语义层怎么在 Agent 上层被工具体系、上下文组装和提示词约束调用。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>将语义资产建模与 Agent 上层应用拆卷清晰表达，提升方案审阅效率。</div>
+        </div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">06</span>
+          <h2 class="chapter-title">量化验证与交付证据</h2>
+        </div>
+      </div>
+      <div class="evidence-grid"><div class="ev-card"><div class="ev-label">真实 Chat 评测</div><div class="ev-val">220 题：识别 99/100 · 消歧 98/100 · 复杂 19/20 · SQL 100/100</div></div>
+<div class="ev-card"><div class="ev-label">代码评审闭环</div><div class="ev-val">拆解 5 处耦合 · 修复 3 P1 + 2 P2 + 9 项治理查询缺陷</div></div>
+<div class="ev-card"><div class="ev-label">工程自动化测试</div><div class="ev-val">Agent 509 单元 + 141 集成 · Web 161 单元 + 29 PG + 5 E2E</div></div>
+<div class="ev-card"><div class="ev-label">数据库与移植</div><div class="ev-val">Web 0008 / Agent 0018 · 第三自定义租户同镜像换域通过</div></div></div>
+    </section>
+
+    <nav class="pager" aria-label="上下课导航">
+      <a href="../../975-lesson-21-context-runtime-promptops/review/sdd_retrospective.html">← 上一课：第 21 课</a>
+      <a href="../../973-lesson-23-agentic-search/review/sdd_retrospective.html">下一课：第 23 课 →</a>
+    </nav>
+  </main>
+  
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.tab-btn');
+      const panels = document.querySelectorAll('.stage-panel');
+
+      function activate(key) {
+        tabs.forEach(t => t.classList.toggle('active', t.dataset.target === key));
+        if (key === 'all') {
+          panels.forEach(p => p.classList.add('active'));
+        } else {
+          panels.forEach(p => p.classList.toggle('active', p.dataset.stage === key));
+        }
+      }
+
+      tabs.forEach(btn => {
+        btn.addEventListener('click', () => activate(btn.dataset.target));
+      });
+
+      document.querySelectorAll('.next-stage-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activate(btn.dataset.next);
+          document.getElementById('stages-anchor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+    })();
+  </script>
+
+</body>
+</html>

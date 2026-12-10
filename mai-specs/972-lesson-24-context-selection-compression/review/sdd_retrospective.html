@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>第 24 课：动态上下文选择、原件外置与容量压缩 · SDD 踩坑与调优复盘</title>
+  <style>
+    :root {
+      --bg: #f8f9f6;
+      --surface: #ffffff;
+      --surface-soft: #f2f5f0;
+      --surface-warm: #fffaf5;
+      --surface-green: #f3faf5;
+      --border: #e5eae2;
+      --border-strong: #cdd6c9;
+      --ink: #16211c;
+      --ink-secondary: #485951;
+      --ink-muted: #75877e;
+      --accent: #14532d;
+      --accent-mid: #166534;
+      --accent-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-mid: #c2410c;
+      --warn-soft: #ffedd5;
+      --danger: #b91c1c;
+      --danger-soft: #fee2e2;
+      --blue: #1e40af;
+      --blue-soft: #dbeafe;
+      --purple: #5b21b6;
+      --purple-soft: #ede9fe;
+      --amber-hl: #fef08a;
+      --green-hl: #bbf7d0;
+      --radius: 16px;
+      --radius-sm: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --font-serif: "Songti SC", "Noto Serif SC", Georgia, serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.82;
+      font-size: 15.5px;
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Inline Editorial Highlights & Wavy Underlines */
+    .hl-green {
+      background: linear-gradient(180deg, transparent 52%, rgba(187, 247, 208, 0.85) 52%);
+      padding: 0 3px;
+      font-weight: 600;
+      color: var(--ink);
+      border-radius: 2px;
+    }
+    .hl-amber {
+      background: linear-gradient(180deg, transparent 48%, rgba(254, 240, 138, 0.9) 48%);
+      padding: 0 3px;
+      font-weight: 600;
+      color: var(--ink);
+      border-radius: 2px;
+    }
+    .hl-pill {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 0.92em;
+      padding: 1px 8px;
+      border-radius: 6px;
+      margin: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .hl-pill-warn {
+      display: inline-block;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-weight: 700;
+      font-size: 0.92em;
+      padding: 1px 8px;
+      border-radius: 6px;
+      margin: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .wavy-warn {
+      text-decoration: underline wavy #dc2626;
+      text-decoration-thickness: 1.6px;
+      text-underline-offset: 4px;
+      font-weight: 600;
+      color: #7f1d1d;
+    }
+    .wavy-accent {
+      text-decoration: underline wavy #15803d;
+      text-decoration-thickness: 1.6px;
+      text-underline-offset: 4px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.84em;
+      background: rgba(22, 33, 28, 0.055);
+      color: #1f3328;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Sticky Topbar (auto-hidden inside Home /resources iframe) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(248, 249, 246, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12.5px;
+      font-weight: 800;
+    }
+    .nav-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .nav-pill:hover { background: var(--surface); border-color: var(--border); color: var(--ink); }
+    .nav-pill.active { background: var(--accent); color: #fff; }
+
+    /* Optimal Editorial Container */
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 40px 28px 96px;
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .badge-green { background: var(--accent-soft); color: var(--accent); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-blue { background: var(--blue-soft); color: var(--blue); }
+    .badge-purple { background: var(--purple-soft); color: var(--purple); }
+    .badge-gray { background: var(--surface-soft); color: var(--ink-secondary); }
+    .badge-p0 { background: var(--danger-soft); color: var(--danger); }
+    .badge-p1 { background: var(--warn-soft); color: var(--warn); }
+
+    /* Hero */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 42px 44px;
+      margin-bottom: 48px;
+    }
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .hero-kicker {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .hero h1 {
+      font-family: var(--font-serif);
+      font-size: 32px;
+      line-height: 1.32;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: 16px;
+      color: var(--ink);
+    }
+    .hero-tldr {
+      font-size: 16px;
+      color: var(--ink-secondary);
+      line-height: 1.85;
+      margin-bottom: 30px;
+      max-width: 780px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      padding-top: 26px;
+      border-top: 1px solid var(--border);
+    }
+    .kpi-card {
+      padding: 4px 0;
+    }
+    .kpi-num {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+      margin-bottom: 6px;
+    }
+    .kpi-label {
+      font-size: 12.8px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    /* Chapter Section Header */
+    .chapter {
+      margin-bottom: 52px;
+      scroll-margin-top: 72px;
+    }
+    .chapter-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .chapter-title-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .chapter-num {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.06em;
+    }
+    .chapter-title {
+      font-family: var(--font-serif);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Visual Canvas Card */
+    .canvas-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 30px;
+    }
+    .svg-wrap { width: 100%; overflow-x: auto; }
+    .svg-wrap svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+
+    /* Stage Tabs */
+    .stage-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 14px;
+    }
+    .tab-list { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 8px 16px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 13.8px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .tab-btn:hover { background: var(--surface-soft); color: var(--ink); }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .tab-btn.expand-all {
+      border-color: var(--border);
+      font-size: 13px;
+      padding: 7px 13px;
+    }
+    .tab-btn.expand-all.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+
+    /* Stage Panel */
+    .stage-panel {
+      display: none;
+      margin-bottom: 32px;
+    }
+    .stage-panel.active { display: block; }
+    .stage-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .stage-subtitle {
+      font-size: 16.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    /* Two-Column Spacious Contrast */
+    .contrast-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+    }
+    .contrast-col {
+      border-radius: var(--radius);
+      padding: 26px 26px 28px;
+      border: 1px solid var(--border);
+    }
+    .contrast-col.pitfall {
+      background: var(--surface-warm);
+      border-color: #f2dcc6;
+    }
+    .contrast-col.tuning {
+      background: var(--surface-green);
+      border-color: #cde8d5;
+    }
+    .col-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed rgba(22, 33, 28, 0.12);
+    }
+    .pitfall .col-header { color: var(--warn); }
+    .tuning .col-header { color: var(--accent); }
+
+    /* Short-Phrase Mini Cards */
+    .point-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .point-card {
+      background: var(--surface);
+      border: 1px solid rgba(22, 33, 28, 0.07);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .point-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      line-height: 1.45;
+    }
+    .short-bullets {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .short-bullets li {
+      position: relative;
+      padding-left: 16px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--ink-secondary);
+    }
+    .short-bullets li::before {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 10px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+    }
+    .pitfall .short-bullets li::before { background: var(--warn-mid); }
+    .tuning .short-bullets li::before { background: var(--accent-mid); }
+
+    .stage-next-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 18px;
+    }
+    .next-stage-btn {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .next-stage-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Visual Before -> After Diff List (replaces dense table) */
+    .diff-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .diff-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      display: grid;
+      grid-template-columns: 150px 1fr 34px 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+    .diff-key {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--ink);
+    }
+    .diff-before {
+      background: var(--surface-warm);
+      border: 1px solid #f4dec8;
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13.8px;
+      line-height: 1.65;
+      color: #7c2d12;
+    }
+    .diff-arrow {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 15px;
+      justify-self: center;
+    }
+    .diff-after {
+      background: var(--surface-green);
+      border: 1px solid #cde8d5;
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13.8px;
+      line-height: 1.65;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* Editorial Quotes */
+    .quotes-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .quote-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 14px;
+      padding: 24px 28px;
+    }
+    .quote-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .quote-src {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent-mid);
+      letter-spacing: 0.02em;
+    }
+    .quote-text {
+      font-family: var(--font-serif);
+      font-size: 16.5px;
+      line-height: 1.8;
+      color: var(--ink);
+      margin-bottom: 14px;
+    }
+    .quote-impact {
+      display: inline-block;
+      font-size: 13.5px;
+      color: var(--ink-secondary);
+      background: var(--surface-soft);
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+    .quote-impact strong { color: var(--accent); }
+
+    /* Evidence Grid */
+    .evidence-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .ev-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .ev-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+    .ev-val {
+      font-size: 14.5px;
+      color: var(--ink);
+      line-height: 1.65;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Pager */
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 40px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .pager a {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13.8px;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    .pager a:hover { border-color: var(--accent-mid); color: var(--accent); }
+
+    @media (max-width: 860px) {
+      .hero { padding: 28px 24px; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .contrast-grid { grid-template-columns: 1fr; }
+      .diff-row { grid-template-columns: 1fr; gap: 10px; }
+      .diff-arrow { transform: rotate(90deg); }
+      .evidence-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .topbar, .stage-tabs, .stage-next-row, .pager { display: none !important; }
+      .stage-panel { display: block !important; break-inside: avoid; }
+      body { background: #fff; }
+    }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-mark">24</span>
+        <span>Compass SDD 复盘 · 第 24 课</span>
+      </a>
+      <nav class="nav-pills" aria-label="邻近课次切换">
+        <a class="nav-pill" href="../../974-lesson-22-enterprise-semantic-governance/review/sdd_retrospective.html">第 22 课</a><a class="nav-pill" href="../../973-lesson-23-agentic-search/review/sdd_retrospective.html">第 23 课</a><a class="nav-pill active" href="#">第 24 课</a><a class="nav-pill" href="../../983-lesson-25-long-task-context/review/sdd_retrospective.html">第 25 课</a><a class="nav-pill" href="../../971-lesson-26-context-ops/review/sdd_retrospective.html">第 26 课</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-top">
+        <div class="hero-kicker">
+          <span>LESSON 24</span>
+          <span>·</span>
+          <code>Feature 972 · 972-lesson-24-context-selection-compression</code>
+        </div>
+        <span class="badge badge-green">代码复评通过 · 588ee4f</span>
+      </div>
+      <h1>第 24 课：动态上下文选择、原件外置与容量压缩</h1>
+      <p class="hero-tldr">直面第 23 课暴露的窗口膨胀瓶颈。历经 <span class='hl-amber'>4 轮设计推演与独立子代理审查</span>，定型 <span class='hl-green'>「大结果落盘按需回读 + JEV 较早轮筛选 + 70% 水位剪枝摘要 + 尾轮回填」</span> 方案，全程 <span class='hl-pill'>0 新增表 / 0 修改表（0018→0018）</span>，双容器共享卷验证 10,000 行外置与第 8,001 行跨容器精准回读。</p>
+      <div class="kpi-grid"><div class="kpi-card"><div class="kpi-num">4 轮评审</div><div class="kpi-label">累计消化 16 项 P1 设计缺陷后定稿</div></div>
+<div class="kpi-card"><div class="kpi-num">0 新表 / 0 DDL</div><div class="kpi-label">复用 Agent 0018 加密帧与检查点</div></div>
+<div class="kpi-card"><div class="kpi-num">10,000 → 8,001</div><div class="kpi-label">双容器 0600 共享卷跨 Run 精准回读</div></div>
+<div class="kpi-card"><div class="kpi-num">578 + 171</div><div class="kpi-label">Agent 578 + 优化器 15 + Web 171 通过</div></div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">01</span>
+          <h2 class="chapter-title">SDD 协作接力路径</h2>
+        </div>
+        <span class="badge badge-gray">2026-11-20 → 2026-11-23</span>
+      </div>
+      <div class="canvas-card">
+        <div class="svg-wrap"><svg viewBox="0 0 920 76" width="920" height="76" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>
+<rect x="4" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="16" y="33" font-size="12.2" font-weight="700" fill="#14532d">1. 跨课边界划定</text>
+<text x="16" y="52" font-size="11.2" fill="#485951">厘清 L23 检索 / L24 选…</text>
+<path d="M 211 38 L 236 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="240" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="252" y="33" font-size="12.2" font-weight="700" fill="#14532d">2. 四轮设计演进</text>
+<text x="252" y="52" font-size="11.2" fill="#485951">规则抽取 → 外置摘要 → JEV…</text>
+<path d="M 447 38 L 472 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="476" y="10" width="204" height="56" rx="10" fill="#eff6ff" stroke="#1e40af" stroke-width="1.3"/>
+<text x="488" y="33" font-size="12.2" font-weight="700" fill="#1e40af">3. 零 DDL 落地</text>
+<text x="488" y="52" font-size="11.2" fill="#475569">read_tool_result …</text>
+<path d="M 683 38 L 708 38" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<rect x="712" y="10" width="204" height="56" rx="10" fill="#f3faf5" stroke="#166534" stroke-width="1.3"/>
+<text x="724" y="33" font-size="12.2" font-weight="700" fill="#14532d">4. 增量代码复评</text>
+<text x="724" y="52" font-size="11.2" fill="#485951">闭环 4 项 P1 · 暴露真模型…</text>
+</svg></div>
+      </div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">02</span>
+          <h2 class="chapter-title">架构演进对比：从「无差别全量堆窗与固定裁头」到「大结果外置 + JEV 选轮 + 预算回填」</h2>
+        </div>
+      </div>
+      <div class="canvas-card">
+        <div class="svg-wrap"><svg viewBox="0 0 920 214" width="920" height="214" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#166534"/></marker></defs>
+<rect x="6" y="8" width="416" height="198" rx="12" fill="#fffaf5" stroke="#f2dcc6"/>
+<text x="22" y="34" font-size="13.2" font-weight="700" fill="#9a3412">Before · 初版选材与硬截断隐患</text>
+<rect x="22" y="48" width="186" height="50" rx="8" fill="#fff" stroke="#dc2626"/>
+<text x="32" y="69" font-size="11.8" font-weight="700" fill="#9a3412">大结果直接入消息 / boun…</text>
+<text x="32" y="88" font-size="10.8" fill="#7c2d12">超限直接报错，无法按需回读原文</text>
+<rect x="218" y="48" width="186" height="50" rx="8" fill="#fff" stroke="#fdba74"/>
+<text x="228" y="69" font-size="11.8" font-weight="700" fill="#9a3412">分类器循环裁头 + 全历史无差…</text>
+<text x="228" y="88" font-size="10.8" fill="#7c2d12">未用历史撤权连带阻断 · 摘要重选…</text>
+<text x="24" y="128" font-size="11.8" fill="#7c2d12">× MCP 大结果在 Dispatcher 先被截断报错，原件丢失</text>
+<text x="24" y="152" font-size="11.8" fill="#7c2d12">× JEV decision 绕开或撑爆 AutonomyBudg…</text>
+<text x="24" y="176" font-size="11.8" fill="#7c2d12">× 重选翻转 keep/drop 时，旧摘要混入已弃事实或遗漏新选轮</text>
+<path d="M 432 106 L 484 106" stroke="#166534" stroke-width="2.2" marker-end="url(#arr2)"/>
+<text x="434" y="95" font-size="11.2" font-weight="700" fill="#166534">四轮评审重构</text>
+<rect x="494" y="8" width="420" height="198" rx="12" fill="#f3faf5" stroke="#cde8d5"/>
+<text x="510" y="34" font-size="13.2" font-weight="700" fill="#14532d">After · 最终落地（零 DDL 四段式治理）</text>
+<rect x="510" y="48" width="188" height="50" rx="8" fill="#fff" stroke="#166534"/>
+<text x="520" y="69" font-size="11.8" font-weight="700" fill="#14532d">大结果落盘 + read_to…</text>
+<text x="520" y="88" font-size="10.8" fill="#485951">摘要/样本入窗 · 0600 共享…</text>
+<rect x="708" y="48" width="188" height="50" rx="8" fill="#fff" stroke="#166534"/>
+<text x="718" y="69" font-size="11.8" font-weight="700" fill="#14532d">JEV 共享背景筛选 + 分段…</text>
+<text x="718" y="88" font-size="10.8" fill="#485951">满 8 轮/70% 触发 · 护最…</text>
+<text x="512" y="128" font-size="11.8" fill="#14532d">✓ 0 新增表 / 0 修改表，ctx_select / ctx_…</text>
+<text x="512" y="152" font-size="11.8" fill="#14532d">✓ 首批空间足够即提前停止 JEV，未判轮保留不丢失</text>
+<text x="512" y="176" font-size="11.8" fill="#14532d">✓ 普通工具前缀锁定 plainToolPrefix，同 epoc…</text>
+</svg></div>
+      </div>
+    </section>
+
+    <section class="chapter" id="stages-anchor">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">03</span>
+          <h2 class="chapter-title">三阶段踩坑与针对性调优</h2>
+        </div>
+        <span class="badge badge-green">点击切换阶段 · 逐段阅读不压迫</span>
+      </div>
+
+      <div class="stage-tabs" role="tablist" aria-label="SDD 阶段切换">
+        <div class="tab-list">
+          <button class="tab-btn active" data-target="prd">① 定义 PRD</button><button class="tab-btn" data-target="design">② 打磨技术方案</button><button class="tab-btn" data-target="impl">③ 实现与验收</button>
+        </div>
+        <button class="tab-btn expand-all" data-target="all">全部展开</button>
+      </div>
+
+      
+      <div class="stage-panel active" data-stage="prd">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">① 定义 PRD · 划清检索、选压与长任务三课边界，明确四段式目标</div>
+          <span class="badge badge-gray">2026-11-20 · PRD.md + 边界讨论</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>23/24/25 三课职责容易互相渗透</span></div>
+            <ul class="short-bullets"><li>如果不先厘清边界，容易把多源检索（L23）、窗口选压（L24）与跨小时目标治理（L25）混做一团。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>聚焦“短轮直通、大件外置、高水位选压”</span></div>
+            <ul class="short-bullets"><li>确立本课核心：<span class='hl-green'>大工具结果落盘按需读原件</span>；常规轮按序追加；满 <span class='hl-pill'>8 轮</span> 或达有效容量 <span class='hl-pill'>70%</span> 时保护最近 3 轮，对较早轮做 JEV 筛选与剪枝摘要。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        <div class="stage-next-row"><button class="next-stage-btn" data-next="design">下一阶段：② 打磨技术方案 →</button></div>
+      </div>
+      <div class="stage-panel" data-stage="design">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">② 打磨技术方案 · 4 轮独立评审连续拆雷 16 项 P1，收敛至零 DDL 架构</div>
+          <span class="badge badge-gray">2026-11-21 → 2026-11-23 · design_review.md（4 轮 + /root/lesson24_review）</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>规则选材与分类器裁头导致早期口径丢失</span></div>
+            <ul class="short-bullets"><li>初版按行规则抽取在分类器帧内仍循环裁掉最早问答；未使用的历史撤权在裁剪前就并入当前回答，造成误阻断。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>MCP 大结果被提前截断与单轮超窗卡死</span></div>
+            <ul class="short-bullets"><li><code>ToolDispatcher._receive</code> 先做 <code>bounded_payload</code> 会让大结果直接变成错误；单条超长历史装不进摘要器会卡死游标推进。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>JEV 预算、自动路由水位与重选摘要冲突</span></div>
+            <ul class="short-bullets"><li><code>AutonomyBudget.reserve</code> 拒收 <code>decision</code>；路由前未知主模型窗口算不出 70% 水位；同一 Run 重选翻转 <code>keep/drop</code> 会让旧摘要失真。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>字段长度越界与事务内发网络请求</span></div>
+            <ul class="short-bullets"><li>独立子代理 <code>/root/lesson24_review</code> 查出 <code>kind</code> 超 <code>varchar(16)</code>、网络调用未移出冻结帧事务、摘要输出预算未与模型 <code>max_output_tokens</code> 取最小值。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>生产者侧分流原件 + 单条按原文分段摘要</span></div>
+            <ul class="short-bullets"><li>在合法数据校验后立即落盘分流，再进入展示边界；<code>read_tool_result</code> 纳入 query/analyze 装配并按原 Run 来源重鉴权；超长单轮按行/字符分段推进游标。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>JEV 共享背景批判 + 提前停止降本</span></div>
+            <ul class="short-bullets"><li>各批共享完整候选视图，每批 1–16 题，<span class='hl-green'>首批后空间充足即提前停止</span>；路由确定主模型后再算 70% 水位；已覆盖组转 drop 即从保留原文重建摘要。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>零 DDL（0018→0018）+ 规范发生位置</span></div>
+            <ul class="short-bullets"><li>新增 <code>occurrence</code> 精确定位追加内容，持久 kind 缩为 <code>ctx_select / ctx_compact</code>，网络请求移出冻结帧事务，全程 <span class='hl-pill'>0 新表 / 0 修改表</span>。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        <div class="stage-next-row"><button class="next-stage-btn" data-next="impl">下一阶段：③ 实现与验收 →</button></div>
+      </div>
+      <div class="stage-panel" data-stage="impl">
+        <div class="stage-meta-bar">
+          <div class="stage-subtitle">③ 实现与验收 · 增量代码复评关闭 4 项 P1，双容器共享卷通过，诚实保留真模型缺口</div>
+          <span class="badge badge-gray">2026-11-23 · code_review.md + IMPLEMENTATION.md</span>
+        </div>
+        <div class="contrast-grid">
+          <div class="contrast-col pitfall">
+            <div class="col-header">模型踩坑与暴露问题</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>来源失效遮蔽动作与回填超限</span></div>
+            <ul class="short-bullets"><li>历史来源失效曾遮蔽已接受的 root physical 动作状态；摘要回填未按实际序列化帧容量与消息数复查，存在超窗风险。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span class="badge badge-p1">P1</span><span>普通前缀续轮启用 thinking 致协议失败</span></div>
+            <ul class="short-bullets"><li>改写/普通模式工具前缀产生 continuation 后，若后续请求重新启用 thinking 会触发协议错误；同 epoch 恢复旧步骤也曾因 <code>fresh=False</code> 误拒 transient 来源。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>真实模型追问未复用历史关键事实</span></div>
+            <ul class="short-bullets"><li>退款追问 Run 虽标记 completed，但最终答复仍要求补发原文，未复用历史中的 R-071 / 314.80 元，<span class='wavy-warn'>按业务口径判为未通过</span>，暂不结项。</li></ul>
+          </div></div>
+          </div>
+          <div class="contrast-col tuning">
+            <div class="col-header">针对性调优与架构取舍</div>
+            <div class="point-stack">
+          <div class="point-card">
+            <div class="point-title"><span>锁定 plainToolPrefix 与同 epoch 放行</span></div>
+            <ul class="short-bullets"><li>冻结帧持久化 <code>plainToolPrefix</code> 保持 <code>thinking=False</code>；<code>accepted replay</code> 统一传 <code>journal.epoch</code>，同 epoch 放行 transient、跨 epoch 照常拒绝。</li></ul>
+          </div>
+
+          <div class="point-card">
+            <div class="point-title"><span>双容器共享卷与核心回归通过</span></div>
+            <ul class="short-bullets"><li>两独立 Agent 容器通过 0600 共享卷写入 <span class='hl-pill'>10,000 行</span>、跨容器回读 <span class='hl-pill'>第 8,001 行</span>通过；Agent <span class='hl-pill'>578</span> + 优化器 <span class='hl-pill'>15</span> + Web <span class='hl-pill'>171</span> 项测试通过。</li></ul>
+          </div></div>
+          </div>
+        </div>
+        
+      </div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">04</span>
+          <h2 class="chapter-title">关键决策 Before → After 对照</h2>
+        </div>
+      </div>
+      <div class="diff-list"><div class="diff-row">
+          <div class="diff-key">大工具结果治理</div>
+          <div class="diff-before">直接塞入消息或被 bounded_payload 截断报错</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">生产者侧校验落盘（0600 共享卷）+ 摘要样本入窗 + read_tool_result 按需回读</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">较早历史筛选</div>
+          <div class="diff-before">固定规则按行抽取 / 分类器循环裁头</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">满 8 轮或 70% 水位触发 JEV 共享背景批判（护最近 3 轮），空间够即早停</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">容量压缩与回填</div>
+          <div class="diff-before">整轮切分易卡死，重选翻转污染旧摘要</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">超长单条分段推进 + 翻转重建 + 实际序列化帧复查（支持 0 轮回填）</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">数据库侵入度</div>
+          <div class="diff-before">曾规划多张历史/选择新表</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">0 新增表 / 0 修改表（0018→0018），复用冻结帧与检查点</div>
+        </div>
+<div class="diff-row">
+          <div class="diff-key">续轮与重放兼容</div>
+          <div class="diff-before">普通工具前缀重开 thinking 报错，重放误拒 transient</div>
+          <div class="diff-arrow">→</div>
+          <div class="diff-after">冻结帧持久化 plainToolPrefix，同 epoch accepted replay 放行 transient</div>
+        </div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">05</span>
+          <h2 class="chapter-title">关键转折点与决策摘录</h2>
+        </div>
+      </div>
+      <div class="quotes-stack"><div class="quote-card">
+          <div class="quote-top"><span class="quote-src">独立设计评审 · /root/lesson24_review（11-23）</span></div>
+          <div class="quote-text">持久 kind 须适配 varchar(16)（ctx_select / ctx_compact），网络请求移出冻结帧事务，数据库保持 0018→0018 零 DDL。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>避免不必要的 Schema 变更与长事务占锁，将 5 项 P1 在编码前彻底清零。</div>
+        </div>
+<div class="quote-card">
+          <div class="quote-top"><span class="quote-src">实施记录 · 验收纪律（11-23）</span></div>
+          <div class="quote-text">最近退款追问 Run 已完成，但最终答复未复用历史中的 R-071 与 314.80 元；不能只按 Run completed 计为通过。</div>
+          <div class="quote-impact"><strong>转折结果：</strong>守住“工程通过不等于业务验收通过”红线，保留真实缺口驱动后续修复。</div>
+        </div></div>
+    </section>
+
+    <section class="chapter">
+      <div class="chapter-head">
+        <div class="chapter-title-wrap">
+          <span class="chapter-num">06</span>
+          <h2 class="chapter-title">量化验证与交付证据</h2>
+        </div>
+      </div>
+      <div class="evidence-grid"><div class="ev-card"><div class="ev-label">设计评审深度</div><div class="ev-val">4 轮演进 + 独立子代理复核，累计消化 16 项 P1</div></div>
+<div class="ev-card"><div class="ev-label">数据库侵入</div><div class="ev-val">Agent 0018 → 0018（0 新增表 / 0 修改表）</div></div>
+<div class="ev-card"><div class="ev-label">跨容器回读验证</div><div class="ev-val">双容器 0600 共享卷写 10,000 行 / 精准回读第 8,001 行</div></div>
+<div class="ev-card"><div class="ev-label">工程回归状态</div><div class="ev-val">Agent 578 / 优化器 15 / Web 171 / PG 同 epoch 重放通过</div></div></div>
+    </section>
+
+    <nav class="pager" aria-label="上下课导航">
+      <a href="../../973-lesson-23-agentic-search/review/sdd_retrospective.html">← 上一课：第 23 课</a>
+      <a href="../../983-lesson-25-long-task-context/review/sdd_retrospective.html">下一课：第 25 课 →</a>
+    </nav>
+  </main>
+  
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.tab-btn');
+      const panels = document.querySelectorAll('.stage-panel');
+
+      function activate(key) {
+        tabs.forEach(t => t.classList.toggle('active', t.dataset.target === key));
+        if (key === 'all') {
+          panels.forEach(p => p.classList.add('active'));
+        } else {
+          panels.forEach(p => p.classList.toggle('active', p.dataset.stage === key));
+        }
+      }
+
+      tabs.forEach(btn => {
+        btn.addEventListener('click', () => activate(btn.dataset.target));
+      });
+
+      document.querySelectorAll('.next-stage-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activate(btn.dataset.next);
+          document.getElementById('stages-anchor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+    })();
+  </script>
+
+</body>
+</html>
