@@ -2,6 +2,7 @@
 
 import json
 import re
+import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import date
 from typing import Any
@@ -133,6 +134,71 @@ def redact_structure(value: Any, *, pii=True, field="") -> tuple[Any, Counter]:
     return value, hits
 
 
+_MEMORY_ELEMENTS = frozenset(
+    {
+        "memory_context",
+        "memory_detail",
+        "memory_search_result",
+        "personal_profile",
+        "user_preferences",
+        "active_business_context",
+        "recent_user_focus",
+        "records",
+        "record",
+        "usage_hint",
+        "entity_tag",
+        "source_run_id",
+        "evidence_snippet",
+        "previous",
+        "next",
+    }
+)
+_MEMORY_ATTRIBUTES = frozenset(
+    {
+        "source",
+        "as_of",
+        "count",
+        "mode",
+        "preview",
+        "id",
+        "type",
+        "scope",
+        "valid_from",
+        "valid_to",
+        "source_type",
+        "version",
+        "status",
+        "invalidated_at",
+    }
+)
+
+
+def _redact_memory_xml(body: str, pii: bool) -> tuple[str, Counter] | None:
+    # A second pass over a masked credential must preserve its closing XML tag.
+    # Treat unfamiliar markup as ordinary untrusted text on the existing path.
+    if "<!" in body or "<?" in body:
+        return None
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return None
+    if root.tag not in {"memory_context", "memory_detail", "memory_search_result"}:
+        return None
+    hits = Counter()
+    for element in root.iter():
+        if element.tag not in _MEMORY_ELEMENTS or not _MEMORY_ATTRIBUTES.issuperset(element.attrib):
+            return None
+        for attr in ("text", "tail"):
+            if scalar := getattr(element, attr):
+                clean, found = redact(scalar, pii=pii)
+                setattr(element, attr, clean)
+                hits.update(found)
+        for key, scalar in element.attrib.items():
+            element.attrib[key], found = redact(scalar, pii=pii)
+            hits.update(found)
+    return (ET.tostring(root, encoding="unicode") if hits else body), hits
+
+
 def redact_content(text: str, *, pii=True) -> tuple[str, Counter]:
     """Retain structured tool records and column semantics across model/storage exits."""
     opening, ending, body = "", "", text
@@ -141,6 +207,11 @@ def redact_content(text: str, *, pii=True) -> tuple[str, Counter]:
         if split >= 0:
             opening, ending = text[: split + 1], "\n</untrusted_context>"
             body = text[split + 1 : -len(ending)]
+    if body.startswith(("<memory_context ", "<memory_detail", "<memory_search_result ")):
+        memory = _redact_memory_xml(body, pii)
+        if memory is not None:
+            clean, hits = memory
+            return (opening + clean + ending if hits else text), hits
     if body.lstrip().startswith(("{", "[")):
         try:
             structured = json.loads(body)

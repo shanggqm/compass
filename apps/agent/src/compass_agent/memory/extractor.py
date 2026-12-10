@@ -83,7 +83,7 @@ def candidates(raw, allowed, question, answer, settings, samples=()):
 
 async def extract(runtime, models, journal, trusted, answer):
     settings = runtime.settings
-    client = MemoryServiceClient.from_settings(settings, trusted)
+    client = MemoryServiceClient.from_settings(settings, trusted, journal.store.engine)
     if client is None:
         return
     route = journal.memory_route

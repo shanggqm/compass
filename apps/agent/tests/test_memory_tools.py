@@ -54,8 +54,8 @@ def test_memory_tools_share_discovery_registration_and_identity_gates():
     assert names(light) == {"memory_save", "memory_forget"}
     analysis = replace(light, task="data_analysis", scene_id="SC-03")
     assert names(analysis) == set(entries)
-    assert names(replace(analysis, caller_role="scheduler")) == {"memory_search"}
-    assert names(replace(analysis, caller_role="subagent")) == {"memory_search"}
+    assert names(replace(analysis, caller_role="scheduler")) == {"memory_search", "memory_get"}
+    assert names(replace(analysis, caller_role="subagent")) == {"memory_search", "memory_get"}
     from types import SimpleNamespace
 
     journal = SimpleNamespace(context_binding={"toolRequirements": 1})

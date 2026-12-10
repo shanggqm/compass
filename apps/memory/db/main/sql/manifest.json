@@ -1,23 +1,29 @@
 {
   "owner": "memory/main",
-  "feature": "963",
-  "from": "0001_memory_foundation",
-  "to": "0002_write_pipeline_evolution",
+  "feature": "profile-document",
+  "from": "0004_personal_profile",
+  "to": "0005_profile_document",
   "engine": "PostgreSQL 17 + pgvector",
   "tool": "Alembic 1.20.0",
   "sources": {
     "migrations/versions/0001_memory_foundation.py": "f9681403a392838432f79b730ee62b6f4ac4ec796236427a5ec3601881330f44",
-    "migrations/versions/0002_write_pipeline_evolution.py": "d124c614bff5590f5c5e250bc690f2e37b4561fb95d62e22145f63bdbc6ff08c"
+    "migrations/versions/0002_write_pipeline_evolution.py": "d124c614bff5590f5c5e250bc690f2e37b4561fb95d62e22145f63bdbc6ff08c",
+    "migrations/versions/0003_hybrid_search_indexes.py": "259e7c8f9700be5dc492d5fa0ab7aac3cb75d0dbfd9e8f80a498cb82416bdec2",
+    "migrations/versions/0004_personal_profile.py": "9f11080669ccb1da7b0e2005d5d98a92904b97b1add3e532e4f69e64bbfac1f8",
+    "migrations/versions/0005_profile_document.py": "88061fd9a815f64732c3ae8d1f818dc9eb903828fd687db5d6c90b96a2e08bf7"
   },
   "files": {
-    "bootstrap.sql": "5a9f349aca14ee5d6fcc0dc03eef646110a18ab84eec72ad81d56ab47936b5e1",
+    "bootstrap.sql": "c42ee4d3bdf96d1dc142ac63be0111fd4a5a2a4882f8518bd23fadb608e5d483",
     "upgrades/0000__0001_memory_foundation.sql": "c772bfce64d733e44d9dd2cb4bb44c7f65e49d3e2846cfbf80953c237c7943dc",
-    "upgrades/0001__0002_write_pipeline_evolution.sql": "c7981d8a56d183027b5d5c9a5ff2fd577ac45451a1662bb1da82c2b1d6259de9"
+    "upgrades/0001__0002_write_pipeline_evolution.sql": "c7981d8a56d183027b5d5c9a5ff2fd577ac45451a1662bb1da82c2b1d6259de9",
+    "upgrades/0002__0003_hybrid_search_indexes.sql": "2c1b61bf963b497cd9f2457c1b86aad67b0d4e27ae86a62a3999ccefc5035616",
+    "upgrades/0003__0004_personal_profile.sql": "de5d2629fd89326af874697cf6c933f1887a20aa8dbf699054aebe3439fdee3b",
+    "upgrades/0004__0005_profile_document.sql": "ac218ef298f8e3d281e93d213373eb35b4a5e6bba5e47a093708a3904ce35157"
   },
   "generate": "pnpm db:sql -F memory",
-  "apply": "pnpm db:apply-sql -F memory -- --from 0001_memory_foundation --to 0002_write_pipeline_evolution",
+  "apply": "pnpm db:apply-sql -F memory -- --from 0004_personal_profile --to 0005_profile_document",
   "prerequisites": "provisioned memory/main, pgvector and dedicated roles",
   "transaction": "one managed transaction guarded by a PostgreSQL advisory lock",
-  "dataImpact": "preserves foundation items, adds provenance, version links and settings",
-  "recovery": "stop writes and back up both tables before downgrading to foundation"
+  "dataImpact": "merges permanent profile fields per owner; retains history",
+  "recovery": "downgrade keeps the complete profile text as a personal preference"
 }

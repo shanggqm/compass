@@ -2,28 +2,36 @@
   "type": "function",
   "function": {
     "name": "memory_search",
-    "description": "- 分析、归因、复盘需要翻查历史偏好、决策、捷径或别名时调用。预载记忆已足够时直接使用。recent 表示最近条目兜底，请核对内容与当前问题的关联。",
+    "description": "- 查询影响本题解释的个人或团队约定、历史决策、经验与例外。\n- 预载已给出答案时直接使用。回顾当时适用的约定时传 as_of，普通期间统计直接查业务数据。检索得到目标 ID 后可用 memory_get 核对原文，当前经营数值由指标或 SQL 核验。",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "query": {
-          "description": "要翻查的历史事项、业务实体或问题关键词，至多 200 字。",
+          "description": "要查找的历史事项或业务实体，至多 200 字。",
           "maxLength": 200,
           "minLength": 1,
           "type": "string"
         },
-        "memory_type": {
+        "memory_types": {
+          "items": {
+            "enum": [
+              "user_preference",
+              "personal_profile",
+              "business_exception",
+              "action_tracking",
+              "decision_trace",
+              "analytical_heuristic",
+              "entity_alias"
+            ],
+            "type": "string"
+          },
+          "maxItems": 6,
+          "type": "array",
+          "description": "可选，限定一种或多种记忆类型，省略时查询所有类型。"
+        },
+        "as_of": {
           "type": "string",
-          "description": "限定记忆类型，省略或传空字符串搜索所有类型。",
-          "enum": [
-            "user_preference",
-            "business_exception",
-            "action_tracking",
-            "decision_trace",
-            "analytical_heuristic",
-            "entity_alias",
-            ""
-          ]
+          "description": "核查历史时填写当时的业务日期 YYYY-MM-DD，省略时取当前时间。"
         },
         "limit": {
           "default": 5,

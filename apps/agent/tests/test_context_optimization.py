@@ -29,7 +29,7 @@ class Journal:
     def __init__(self):
         self.run_id = uuid4()
         self.last_attempt = None
-        self.context_binding = {"generation": "test"}
+        self.context_binding: dict = {"generation": "test"}
         self.provider = uuid4()
         self.context_results = SimpleNamespace(dependencies=lambda: [])
         self.store = SimpleNamespace(
@@ -387,6 +387,42 @@ def test_native_and_schema_overhead_participate_in_hard_capacity():
                     draft,
                 )
             )
+
+
+def test_optimizer_drops_optional_memory_when_active_turn_alone_fits():
+    from hashlib import sha256
+
+    journal, models, control, _ = setup()
+    journal.context_binding["memoryVersion"] = 2
+    messages = [
+        ChatMessage(role="system", content="平台指令"),
+        ChatMessage(role="user", content="当前问题"),
+    ]
+    optimizer, draft, frame = optimizer_frame(journal, messages)
+    extension = "在业务相关时提示近期关注"
+    observation = '<memory_context source="runtime">' + "近期关注" * 150 + "</memory_context>"
+    compiled = frame["input"]["request"]["messages"]
+    compiled[0]["content"] += "\n\n" + extension
+    compiled.insert(1, {"role": "user", "content": observation})
+    frame["receipt"]["memoryMessageDigest"] = sha256(observation.encode()).hexdigest()
+    result = asyncio.run(
+        optimizer.optimize(
+            frame,
+            models,
+            None,
+            control,
+            None,
+            None,
+            ModelTokenLimits(max_input_tokens=1200, max_output_tokens=2048),
+            draft,
+            memory_extension_text=extension,
+        )
+    )
+    assert [(m["role"], m["content"]) for m in result["input"]["request"]["messages"]] == [
+        (m.role, m.content) for m in messages
+    ]
+    assert result["receipt"]["budget"]["before"] > 1200
+    assert result["receipt"]["budget"]["after"] < 1200
 
 
 def test_plain_tool_prefix_keeps_its_mode_after_continuation_and_restore():

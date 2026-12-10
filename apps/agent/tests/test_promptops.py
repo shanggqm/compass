@@ -122,6 +122,10 @@ def test_grouped_showcases_follow_publication_and_snapshot_restore(system):
         catalog.bundled()[f"support/starters/analysis/lesson33-{step}.md"].strip()
         for step in ("save-v1", "supersede-v2", "async-extract", "priority-guard")
     ]
+    assert original["第 34 课 · 多源记忆的自适应检索与应用"] == [
+        catalog.bundled()[f"support/starters/analysis/lesson34-{step}.md"].strip()
+        for step in ("fulfillment", "inventory", "promotion", "cron")
+    ]
     body = json.loads(catalog.bundled()[path])
     body["questions"]["pos-first-report-brief"] = "在线调整后的经营报告问题"
     save(client, path, json.dumps(body, ensure_ascii=False))

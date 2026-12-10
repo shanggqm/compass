@@ -1,12 +1,13 @@
-"""Registration and durable receipts for the three model-facing memory operations."""
+"""Registration and durable receipts for the model-facing memory operations."""
 
+import json
 from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel, ConfigDict
 
 from compass_agent.execution_context import current_execution, execution_path, recorded
 from compass_agent.memory.client import MemoryServiceClient, MemoryServiceError
-from compass_agent.prompt_assets import tool_text
+from compass_agent.prompt_assets import prompt_text, tool_text
 from compass_agent.schemas import ToolDefinition, ToolFunction
 from compass_agent.tools.catalog_contracts import ToolSpec
 from compass_agent.tools.contracts import (
@@ -37,8 +38,27 @@ def memory_tool(
     schema = compact_json_schema(arguments.model_json_schema())
 
     def definition(_catalog):
+        parameters = schema
+        if _catalog.memory is not None and name in {"memory_save", "memory_search"}:
+            # Runs pinned before profile support keep the original six-type declaration.
+            published = json.loads(prompt_text(f"tools/{name}.json"))["function"]["parameters"]
+            properties = schema["properties"]
+            field = "memory_types" if "memory_types" in properties else "memory_type"
+            original = properties[field]
+            values = original.get("items", original)
+            older = [v for v in values["enum"] if v != "personal_profile"]
+            slots = ["user_name", "assistant_name", "user_address"]
+            before_document = [
+                part for v in values["enum"] for part in (slots if v == "personal_profile" else [v])
+            ]
+            pinned = published["properties"].get(field, {})
+            bound = pinned.get("items", pinned).get("enum")
+            if bound in (older, before_document):
+                narrow = values | {"enum": bound}
+                parameter = original | {"items": narrow} if "items" in original else narrow
+                parameters = schema | {"properties": properties | {field: parameter}}
         return ToolDefinition(
-            function=ToolFunction(name=name, description=tool_text(name), parameters=schema)
+            function=ToolFunction(name=name, description=tool_text(name), parameters=parameters)
         )
 
     def register(catalog):
@@ -76,7 +96,15 @@ def memory_tool(
                 try:
                     result = await operation(client, raw, execution)
                 except MemoryServiceError as exc:
-                    if exc.status in {401, 403}:
+                    if exc.status == 404 and name == "memory_get":
+                        error = ActionableToolError(
+                            "memory_item_unavailable",
+                            "switch_tool",
+                            "当前无法读取这条记忆。",
+                            field="memory_id",
+                            next_action="根据当前任务重新检索可见的记忆。",
+                        )
+                    elif exc.status in {401, 403}:
                         error = ActionableToolError(
                             "memory_permission_denied",
                             "permission_denied",
@@ -88,7 +116,10 @@ def memory_tool(
                             "invalid_memory_item",
                             "fix_arguments",
                             "记忆参数与当前可操作的条目不匹配。",
-                            next_action="核对记忆正文、类型和标识后再试。",
+                            next_action=(
+                                "核对记忆正文和类型。档案冲突时读取最新版本，"
+                                "合并修改后带当前 ID 重试。"
+                            ),
                         )
                     else:
                         error = ActionableToolError(

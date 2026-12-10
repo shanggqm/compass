@@ -1940,6 +1940,17 @@ export interface components {
              */
             version: 2;
         };
+        /** AnalysisBudgetRates */
+        AnalysisBudgetRates: {
+            /** Input Microusd */
+            input_microusd: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Microusd */
+            output_microusd: number;
+            /** Output Tokens */
+            output_tokens: number;
+        };
         /** AnalysisCancelAccepted */
         AnalysisCancelAccepted: {
             /** Runid */
@@ -2470,7 +2481,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "litellm" | "project_verified" | "systemone";
+            source: "litellm" | "project_verified" | "systemone" | "openai_decisions";
             /** @default null */
             token_limits: components["schemas"]["CatalogTokenLimits"] | null;
             /** Vendor */
@@ -4392,12 +4403,16 @@ export interface components {
         /** GenerationProfile */
         GenerationProfile: {
             /** @default null */
+            analysis_budget: components["schemas"]["AnalysisBudgetRates"] | null;
+            /** @default null */
             catalog_snapshot: components["schemas"]["CatalogTokenLimits"] | null;
             defaults?: components["schemas"]["GenerationDefaults"];
             limits?: components["schemas"]["ModelTokenLimits"];
         };
         /** GenerationProfileInput */
         GenerationProfileInput: {
+            /** @default null */
+            analysis_budget: components["schemas"]["AnalysisBudgetRates"] | null;
             defaults?: components["schemas"]["GenerationDefaults"];
             /**
              * Import Catalog
@@ -4408,6 +4423,8 @@ export interface components {
         };
         /** GenerationProfileView */
         GenerationProfileView: {
+            /** @default null */
+            analysis_budget: components["schemas"]["AnalysisBudgetRates"] | null;
             /** @default null */
             catalog_snapshot: components["schemas"]["CatalogTokenLimits"] | null;
             defaults?: components["schemas"]["GenerationDefaults"];

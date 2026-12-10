@@ -1,9 +1,17 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "@/components/ui/dialog";
+import { UiDisclosure } from "@/components/ui/disclosure";
 import { useDocumentSession } from "@/components/shell/session-boundary";
 import { ApiError } from "@/client/request-scope";
 import type { CatalogItem, CatalogPage, Provider, SavedProvider } from "./types";
+
+const budgetFields = [
+  ["input_tokens", "单次输入上限（token）", 1, 1050000],
+  ["output_tokens", "单次输出上限（token）", 1, 32768],
+  ["input_microusd", "输入单价（美元 / 百万 token）", 0, 100000],
+  ["output_microusd", "输出单价（美元 / 百万 token）", 0, 100000],
+] as const;
 
 export function ProviderEditor({
   provider,
@@ -15,6 +23,7 @@ export function ProviderEditor({
   onSaved: () => void;
 }) {
   const api = useDocumentSession();
+  const formId = useId();
   const [catalog, setCatalog] = useState<CatalogPage | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<CatalogItem | null>(null);
@@ -22,6 +31,18 @@ export function ProviderEditor({
   const [model, setModel] = useState(provider?.api_model ?? "");
   const [alias, setAlias] = useState(provider?.alias ?? "");
   const [baseUrl, setBaseUrl] = useState(provider?.base_url ?? "");
+  const binding = JSON.stringify([catalogId.trim(), model.trim(), baseUrl.trim()]);
+  const sameBinding =
+    provider &&
+    binding === JSON.stringify([provider.catalog_id, provider.api_model, provider.base_url]);
+  const [budgetDraft, setBudgetDraft] = useState<{
+    binding: string;
+    fields: Record<string, string>;
+  } | null>(null);
+  const savedBudget = sameBinding ? provider.generation_profile?.analysis_budget : null;
+  const editingBudget = budgetDraft?.binding === binding;
+  const budgetValue = (name: (typeof budgetFields)[number][0]) =>
+    (editingBudget ? budgetDraft.fields[name] : undefined) ?? String(savedBudget?.[name] ?? "");
   const [key, setKey] = useState("");
   const [manual, setManual] = useState(false);
   const [connectionParams, setConnectionParams] = useState("");
@@ -69,8 +90,15 @@ export function ProviderEditor({
   }, [api, query]);
   const currentCatalog = selected ?? catalog?.items.find((item) => item.id === catalogId);
   const decision = manual
-    ? ["aliyun", "typesafe", "systemone"].includes(catalogId.trim().split("/")[0])
+    ? ["aliyun", "typesafe", "systemone", "openai-decisions"].includes(
+        catalogId.trim().split("/")[0],
+      ) || catalogId.trim() === "openai/gpt-6-luna"
     : (currentCatalog?.kind ?? provider?.kind) === "decision";
+  const openaiDecision =
+    decision &&
+    (catalogId.trim().startsWith("openai-decisions/") ||
+      catalogId.trim() === "openai/gpt-6-luna" ||
+      currentCatalog?.source === "openai_decisions");
   const chatAllowed =
     !decision &&
     (manual
@@ -122,6 +150,11 @@ export function ProviderEditor({
       setError("请填写模型标识、API 模型名和显示别称。");
       return;
     }
+    const submitBudget = !decision && editingBudget;
+    if (submitBudget && budgetFields.some(([name]) => !budgetValue(name).trim())) {
+      setError("请填全分析预算的两项 token 上限和两项单价。");
+      return;
+    }
     let params: Record<string, unknown> | undefined;
     if (!decision && connectionParams.trim()) {
       try {
@@ -162,6 +195,21 @@ export function ProviderEditor({
             : params
               ? { connection_params: params }
               : {}),
+          ...(submitBudget
+            ? {
+                generation_profile: {
+                  ...(sameBinding && provider.generation_profile
+                    ? {
+                        limits: provider.generation_profile.limits,
+                        defaults: provider.generation_profile.defaults,
+                      }
+                    : {}),
+                  analysis_budget: Object.fromEntries(
+                    budgetFields.map(([name]) => [name, Number(budgetValue(name))]),
+                  ),
+                },
+              }
+            : {}),
           enabled,
           chat_visible: Boolean(chatAllowed && chatVisible),
         },
@@ -192,10 +240,28 @@ export function ProviderEditor({
       title={provider ? "编辑模型 Provider" : "添加模型 Provider"}
       description="平台统一配置，向各租户提供模型。API Key 仅写入，不会回显。"
       open
+      placement="right"
+      busy={busy}
       onClose={close}
-      wide
+      footer={
+        <>
+          <button type="button" className="secondary" onClick={close} disabled={busy}>
+            取消
+          </button>
+          {unknownOperation ? (
+            <button type="button" onClick={() => void checkSave(unknownOperation)}>
+              核对保存结果
+            </button>
+          ) : (
+            <button type="submit" form={formId} disabled={busy}>
+              {busy ? "正在保存…" : "保存配置"}
+            </button>
+          )}
+        </>
+      }
     >
       <form
+        id={formId}
         onSubmit={save}
         className="model-form"
         data-editor
@@ -205,227 +271,281 @@ export function ProviderEditor({
         }}
       >
         <fieldset disabled={busy || Boolean(unknownOperation)}>
-          <label className="model-check">
-            <input
-              type="checkbox"
-              checked={manual}
-              onChange={(e) => {
-                setManual(e.target.checked);
-                setSelected(null);
-              }}
-            />
-            手动输入模型标识
-          </label>
-          {manual ? (
+          <div className="model-form-section">
+            <div className="model-form-section-head">
+              <h4>模型选择</h4>
+              <label className="model-check model-check-inline">
+                <input
+                  type="checkbox"
+                  checked={manual}
+                  onChange={(e) => {
+                    setManual(e.target.checked);
+                    setSelected(null);
+                  }}
+                />
+                <span>手动输入模型标识</span>
+              </label>
+            </div>
+            {manual ? (
+              <label>
+                <span>模型标识</span>
+                <input
+                  value={catalogId}
+                  aria-label="模型标识"
+                  aria-describedby="model-identifier-help"
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setCatalogId(id);
+                    setModel(id.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
+                  }}
+                  maxLength={200}
+                  required
+                  placeholder="如：anthropic/claude-sonnet-4-5"
+                />
+                <span className="muted model-help" id="model-identifier-help">
+                  生成模型填写 provider/model；决策模型填写
+                  openai-decisions/model、typesafe/model、aliyun/model 或 systemone/model。
+                </span>
+              </label>
+            ) : (
+              <>
+                <label>
+                  <span>搜索模型目录</span>
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="搜索供应商或模型名称"
+                    autoFocus
+                    maxLength={100}
+                  />
+                </label>
+                {catalogError && (
+                  <p role="alert" className="form-error">
+                    {catalogError}
+                  </p>
+                )}
+                <label>
+                  <span>模型目录</span>
+                  <select
+                    aria-label="模型目录"
+                    value={catalogId}
+                    required
+                    onChange={(e) => chooseModel(e.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        return;
+                      }
+                      if (
+                        !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) ||
+                        event.altKey
+                      )
+                        return;
+                      event.preventDefault();
+                      const options = catalog?.items.filter((item) => item.adapter_supported) ?? [];
+                      const index = options.findIndex((item) => item.id === catalogId);
+                      const next =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? options.length - 1
+                            : event.key === "ArrowDown"
+                              ? Math.min(index + 1, options.length - 1)
+                              : Math.max(index - 1, 0);
+                      if (options[next]) chooseModel(options[next].id);
+                    }}
+                  >
+                    <option value="">请选择模型</option>
+                    {catalogId && !catalog?.items.some((item) => item.id === catalogId) && (
+                      <option value={catalogId}>{model}（当前配置）</option>
+                    )}
+                    {catalog?.items.map((item) => (
+                      <option key={item.id} value={item.id} disabled={!item.adapter_supported}>
+                        {item.vendor} · {item.api_model}
+                        {item.adapter_supported ? "" : " · 暂不支持此适配器"}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="muted model-help">
+                    {catalog
+                      ? `LiteLLM ${catalog.sdk_version}、OpenAI Decisions 与 System One 预设 · 匹配 ${catalog.total} 个模型，搜索可缩小范围。`
+                      : "正在加载模型目录…"}{" "}
+                    方向键选择，Enter 确认。
+                  </span>
+                </label>
+              </>
+            )}
+            <div className="model-form-grid">
+              <label>
+                <span>API 模型名</span>
+                <input
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  maxLength={200}
+                  required
+                />
+              </label>
+              <label>
+                <span>显示别称</span>
+                <input
+                  value={alias}
+                  onChange={(e) => setAlias(e.target.value)}
+                  maxLength={80}
+                  required
+                  placeholder="如：DeepSeek 旗舰"
+                />
+              </label>
+            </div>
+          </div>
+
+          {!decision && (
+            <UiDisclosure label="分析预算">
+              <div className="model-form-grid">
+                {budgetFields.map(([name, label, min, max]) => (
+                  <label key={name}>
+                    <span>{label}</span>
+                    <input
+                      type="number"
+                      min={min}
+                      max={max}
+                      step="1"
+                      value={budgetValue(name)}
+                      onChange={(e) =>
+                        setBudgetDraft({
+                          binding,
+                          fields: {
+                            ...(editingBudget ? budgetDraft.fields : {}),
+                            [name]: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              <span className="muted model-help">
+                预算按模型和服务地址保存。已有部署预算可继续使用。
+              </span>
+            </UiDisclosure>
+          )}
+
+          <div className="model-form-section">
+            <div className="model-form-section-head">
+              <h4>连接与凭据</h4>
+            </div>
             <label>
-              模型标识
+              <span>Base URL</span>
               <input
-                value={catalogId}
-                aria-label="模型标识"
-                aria-describedby="model-identifier-help"
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setCatalogId(id);
-                  setModel(id.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
-                }}
-                maxLength={200}
-                required
-                placeholder="如：anthropic/claude-sonnet-4-5"
+                type="url"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                maxLength={2048}
+                required={decision}
+                placeholder={
+                  openaiDecision
+                    ? "如：https://api.openai.com/v1"
+                    : decision
+                      ? "如：https://api.typesafe.ai/v1"
+                      : "留空使用供应商默认端点"
+                }
               />
-              <span className="muted model-help" id="model-identifier-help">
-                生成模型填写 provider/model；决策模型填写 typesafe/model、aliyun/model 或
-                systemone/model。
+              {decision && (
+                <span className="muted model-help">
+                  {openaiDecision
+                    ? "填写 OpenAI API Base URL（如 https://api.openai.com/v1），调用时追加 /decisions。"
+                    : "填写服务的 API Base URL，调用时追加 /systemone。阿里云使用工作区 /compatible-mode/v1。"}
+                </span>
+              )}
+            </label>
+            <label>
+              <span>API Key</span>
+              <input
+                type="password"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                autoComplete="new-password"
+                maxLength={4096}
+                required={decision && !provider?.has_api_key}
+                placeholder={
+                  provider?.has_api_key
+                    ? "已配置；留空保留现有凭据"
+                    : decision
+                      ? "必填，使用服务的 Bearer API Key"
+                      : "可留空使用供应商原生认证"
+                }
+              />
+              <span className="muted model-help">
+                编辑已有配置时，留空会保留现有凭据。关闭表单或提交后会清空本次输入。
               </span>
             </label>
-          ) : (
-            <>
-              <label>
-                搜索模型目录
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索供应商或模型名称"
-                  autoFocus
-                  maxLength={100}
-                />
-              </label>
-              {catalogError && (
-                <p role="alert" className="form-error">
-                  {catalogError}
-                </p>
-              )}
-              <label>
-                模型目录
-                <select
-                  aria-label="模型目录"
-                  value={catalogId}
-                  required
-                  onChange={(e) => chooseModel(e.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      return;
+            {!decision && (
+              <UiDisclosure
+                label={`供应商连接参数${provider?.has_connection_params ? "（已配置）" : ""}`}
+                className="model-params-disclosure"
+              >
+                <label>
+                  <span>供应商连接参数（JSON）</span>
+                  <textarea
+                    value={connectionParams}
+                    onChange={(e) => setConnectionParams(e.target.value)}
+                    rows={5}
+                    maxLength={32768}
+                    spellCheck={false}
+                    className="model-code"
+                    placeholder={
+                      '如：{"api_version":"2024-10-21"} 或 {"aws_region_name":"us-east-1"}'
                     }
-                    if (
-                      !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) ||
-                      event.altKey
-                    )
-                      return;
-                    event.preventDefault();
-                    const options = catalog?.items.filter((item) => item.adapter_supported) ?? [];
-                    const index = options.findIndex((item) => item.id === catalogId);
-                    const next =
-                      event.key === "Home"
-                        ? 0
-                        : event.key === "End"
-                          ? options.length - 1
-                          : event.key === "ArrowDown"
-                            ? Math.min(index + 1, options.length - 1)
-                            : Math.max(index - 1, 0);
-                    if (options[next]) chooseModel(options[next].id);
-                  }}
-                >
-                  <option value="">请选择模型</option>
-                  {catalogId && !catalog?.items.some((item) => item.id === catalogId) && (
-                    <option value={catalogId}>{model}（当前配置）</option>
-                  )}
-                  {catalog?.items.map((item) => (
-                    <option key={item.id} value={item.id} disabled={!item.adapter_supported}>
-                      {item.vendor} · {item.api_model}
-                      {item.adapter_supported ? "" : " · 暂不支持此适配器"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="muted model-help">
-                {catalog
-                  ? `LiteLLM ${catalog.sdk_version} 与 System One 预设 · 匹配 ${catalog.total} 个模型，搜索可缩小范围。`
-                  : "正在加载模型目录…"}{" "}
-                方向键选择，Enter 确认。
-              </p>
-            </>
-          )}
-          <div className="model-form-grid">
-            <label>
-              API 模型名
-              <input
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                maxLength={200}
-                required
-              />
-            </label>
-            <label>
-              显示别称
-              <input
-                value={alias}
-                onChange={(e) => setAlias(e.target.value)}
-                maxLength={80}
-                required
-                placeholder="如：DeepSeek 旗舰"
-              />
-            </label>
+                  />
+                  <span className="muted model-help">
+                    按 LiteLLM 的供应商文档填写。参数加密保存，不回显；留空保留，填写 {"{}"} 清空。
+                  </span>
+                </label>
+              </UiDisclosure>
+            )}
           </div>
-          <label>
-            Base URL
-            <input
-              type="url"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              maxLength={2048}
-              required={decision}
-              placeholder={decision ? "如：https://api.typesafe.ai/v1" : "留空使用供应商默认端点"}
-            />
-          </label>
-          {decision && (
-            <p className="muted model-help">
-              填写服务的 API Base URL，调用时追加 /systemone。阿里云使用工作区 /compatible-mode/v1。
-            </p>
-          )}
-          <label>
-            API Key
-            <input
-              type="password"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              autoComplete="new-password"
-              maxLength={4096}
-              required={decision && !provider?.has_api_key}
-              placeholder={
-                provider?.has_api_key
-                  ? "已配置；留空保留现有凭据"
-                  : decision
-                    ? "必填，使用服务的 Bearer API Key"
-                    : "可留空使用供应商原生认证"
-              }
-            />
-          </label>
-          <p className="muted model-help">
-            编辑已有配置时，留空会保留现有凭据。关闭表单或提交后会清空本次输入。
-          </p>
-          {!decision && (
-            <details>
-              <summary>供应商连接参数{provider?.has_connection_params ? "（已配置）" : ""}</summary>
-              <label>
-                供应商连接参数（JSON）
-                <textarea
-                  value={connectionParams}
-                  onChange={(e) => setConnectionParams(e.target.value)}
-                  rows={5}
-                  maxLength={32768}
-                  spellCheck={false}
-                  placeholder={
-                    '如：{"api_version":"2024-10-21"} 或 {"aws_region_name":"us-east-1"}'
-                  }
+
+          <div className="model-form-section">
+            <div className="model-form-section-head">
+              <h4>可用性设置</h4>
+            </div>
+            <div className="model-check-list">
+              <label className="model-check model-check-card">
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => setEnabled(e.target.checked)}
                 />
+                <span className="model-check-text">
+                  <strong>启用此 Provider</strong>
+                  <span className="muted">启用后该模型配置可被平台路由或测试调用。</span>
+                </span>
               </label>
-              <p className="muted model-help">
-                按 LiteLLM 的供应商文档填写。参数加密保存，不回显；留空保留，填写 {"{}"} 清空。
-              </p>
-            </details>
-          )}
-          <label className="model-check">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />
-            启用此 Provider
-          </label>
-          <label className="model-check">
-            <input
-              type="checkbox"
-              checked={Boolean(chatAllowed && chatVisible)}
-              disabled={!chatAllowed}
-              onChange={(e) => setChatVisible(e.target.checked)}
-            />
-            允许出现在分析 Chat 主模型列表
-          </label>
-          {!chatAllowed && (
-            <p className="muted model-help">
-              选择生成模型后可开放给分析 Chat；决策模型在管理端测试。
-            </p>
-          )}
+              <label
+                className={`model-check model-check-card ${!chatAllowed ? "is-disabled" : ""}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(chatAllowed && chatVisible)}
+                  disabled={!chatAllowed}
+                  onChange={(e) => setChatVisible(e.target.checked)}
+                />
+                <span className="model-check-text">
+                  <strong>允许出现在分析 Chat 主模型列表</strong>
+                  <span className="muted">
+                    {chatAllowed
+                      ? "启用且勾选后，获授权租户可在分析 Chat 中选择此模型。"
+                      : "选择生成模型后可开放给分析 Chat；决策模型在管理端测试。"}
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
         </fieldset>
         {error && (
           <p role="alert" className="form-error">
             {error}
           </p>
         )}
-        <div className="actions model-form-actions">
-          <button type="button" className="secondary" onClick={close} disabled={busy}>
-            取消
-          </button>
-          {unknownOperation ? (
-            <button type="button" onClick={() => void checkSave(unknownOperation)}>
-              核对保存结果
-            </button>
-          ) : (
-            <button type="submit" disabled={busy}>
-              {busy ? "正在保存…" : "保存配置"}
-            </button>
-          )}
-        </div>
       </form>
     </Modal>
   );

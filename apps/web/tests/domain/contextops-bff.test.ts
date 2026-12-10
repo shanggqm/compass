@@ -98,3 +98,31 @@ it.each(["", "https://name:secret@example.com/project/local", "http://internal/p
     expect(JSON.stringify(value)).not.toContain("langfuse-web:3000");
   },
 );
+
+it.each(["msnp", "csnp"])(
+  "forwards an authorized %s snapshot through the private endpoint",
+  async (prefix) => {
+    const ref = `${prefix}_${trace}`;
+    const route = `contextops/snapshots/${ref}`;
+    mocks.fetch.mockResolvedValue(
+      Response.json({
+        snapshot_ref: ref,
+        content_sha256: "a".repeat(64),
+        min_trust_level: "observation",
+        data_classification: "restricted",
+        expires_at: "2025-12-01T10:00:00Z",
+        payload: {},
+        audited: true,
+      }),
+    );
+    const response = await handleContextOps(
+      new Request(`http://localhost/api/web/v1/${route}`),
+      "local-test-session",
+      route,
+      { tenantId: id, workspaceId: id },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect((await response.json()).snapshot_ref).toBe(ref);
+  },
+);

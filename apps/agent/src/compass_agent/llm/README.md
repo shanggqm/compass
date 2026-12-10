@@ -11,6 +11,7 @@
 | `catalog.py`            | 锁定版本 LiteLLM 离线目录与应用选择字段映射                                               |
 | `litellm_chat.py`       | 生成协议、流式分片、工具组装、Thinking 私有状态和结构校验                                 |
 | `systemone_decision.py` | 阿里云/JEV 共用 System One 请求、类型化结果及输入/输出用量解析                            |
+| `openai_decision.py`    | OpenAI Decisions API (`POST /v1/decisions`) 请求、类型化结果及输入/输出用量解析           |
 | `transport.py`          | 单次物理 HTTP 出站、解压后大小限制、真实终止标记和资源登记                                |
 | `continuation.py`       | 可见历史摘要与续接绑定验证，调用窄接口加解密                                              |
 | `errors.py`             | 安全错误码、RuntimeFailure 与供应商错误归一                                               |

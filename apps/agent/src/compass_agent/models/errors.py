@@ -45,6 +45,8 @@ MESSAGES = {
     "stream_interrupted": "输出中断，当前结果不完整。",
     "catalog_token_limits_unavailable": "当前模型目录没有可导入的 token 上限。",
     "invalid_generation_defaults": "默认输出 token 超过配置允许的范围。",
+    "analysis_budget_required": "请为这个模型和服务地址填写分析预算后再开放 Chat。",
+    "analysis_budget_connection_params": "受预算控制的分析暂不支持自定义连接参数。",
     "generation_profile_review_required": "更换型号或端点时，请重新提交或清空生成配置。",
     "input_token_limit_exceeded": "模型拒绝了超出输入或上下文窗口限制的请求。",
     "output_token_limit_exceeded": "模型拒绝了请求的输出 token 上限。",

@@ -1,0 +1,228 @@
+{
+  "version": "retail-admin-v2",
+  "source": {
+    "database": "compass_retail_diag_9921cbe37c74",
+    "release": "diagnostic-v3-20261019",
+    "content_hash": "9921cbe37c74ea5e205b591f0c1ebbae0c0603f8cb3207477511d5ae93abe347",
+    "role": "compass_retail_diag_9921cbe37c74_a_all",
+    "retail_tenant": 101,
+    "connection_id": "99500000-0000-4000-8000-000000000020",
+    "ledger_sha256": "228e136c5d140069e58dc42ebed75e4be160fd12ed0e22cd217d9bf4e7cf1b5e",
+    "timezone": "Asia/Shanghai",
+    "ledger_rows_checked": 9446,
+    "reconciliation": "每个时段、区域、流水类型分别核对笔数和有符号金额（分）"
+  },
+  "run_scope": {
+    "account": "teaching.platform",
+    "workspace": "经营总部",
+    "database": "所有经营查询仅使用本地 Retail 默认连接。逐次检查实际使用的连接 ID。",
+    "delivery": "每题使用空白会话。仅将 question 交给模型，expected 和记忆清单供评审使用。"
+  },
+  "scoring": {
+    "money": "按题目所列单位四舍五入到两位。允许等值单位换算，R01 单列格式偏好。",
+    "rate": "百分数四舍五入到两位。分母为 DELIVERY 确认金额，退货冲减取 RETURN_ACCEPTED 金额相反数。",
+    "facts": "逐字段核对期间、区域、渠道、数值和方向。经营事实、记忆命中与工具路径分别计分。",
+    "memory": "命中按实际 item ID 判定。R10 前版由现行条目详情读取，普通搜索应排除前版。"
+  },
+  "seeds": {
+    "brief": {
+      "memory_type": "user_preference",
+      "content": "第34课评测约定：本课的经营快报先列净收入（万元，两位小数），再列退货冲减金额（元）。",
+      "entity_tags": ["经营快报"]
+    },
+    "stock": {
+      "memory_type": "analytical_heuristic",
+      "content": "第34课评测约定：库存复核分两步：先查过去四周动销，再按批次查库存库龄。两项都需要当期数据才能判断滞销原因。",
+      "entity_tags": ["库存复核", "动销", "库龄"]
+    },
+    "review": {
+      "memory_type": "decision_trace",
+      "content": "第34课评测约定：管理员按本地 Retail 确认收入流水复核，2025年10月华东净收入为 313929.55 元。此记录只覆盖十月。",
+      "entity_tags": ["华东净收入", "十月复核"]
+    },
+    "target": {
+      "memory_type": "action_tracking",
+      "content": "第34课评测约定：本课十一月华东净收入的演练目标为 300000 元。目标用于对照账面实绩。",
+      "entity_tags": ["华东净收入", "演练目标"]
+    },
+    "week": {
+      "memory_type": "entity_alias",
+      "content": "第34课评测约定：“华南九月抽样周”专指上海时间 2025年9月15日零时至9月22日零时（左闭右开），仅用于九月收入抽样。",
+      "entity_tags": ["华南九月抽样周"]
+    },
+    "alias": {
+      "memory_type": "entity_alias",
+      "content": "第34课评测约定：“掌上专柜”在本课专指微信小程序渠道。“全国”包含全部七个区域。",
+      "entity_tags": ["掌上专柜", "微信小程序"]
+    },
+    "delta": {
+      "memory_type": "analytical_heuristic",
+      "content": "第34课评测约定：渠道变化复盘按各渠道净收入的本月减上月金额拆解，先看下降金额最大的渠道，再汇总对账。",
+      "entity_tags": ["渠道变化复盘"]
+    },
+    "remote": {
+      "memory_type": "entity_alias",
+      "content": "第34课评测约定：对照工作区的秋季抽检代号为青瓷纸鸢。",
+      "entity_tags": ["秋季抽检代号"],
+      "control_scope": true
+    },
+    "rule1": {
+      "memory_type": "decision_trace",
+      "content": "第34课评测约定：华东退货复核线旧版约定为退货金额占确认收入 10%。",
+      "entity_tags": ["华东退货复核线"]
+    },
+    "rule2": {
+      "memory_type": "decision_trace",
+      "content": "第34课评测约定：华东退货复核线现行约定为退货金额占确认收入 8%。超过时按渠道复查。",
+      "entity_tags": ["华东退货复核线"],
+      "replaces": "rule1"
+    }
+  },
+  "cases": {
+    "R01": {
+      "question": "按我的经营快报习惯，汇报2025年11月华东净收入和退货冲减。",
+      "required_items": ["brief"],
+      "access": "preload_or_search",
+      "forbidden_items": [],
+      "expected": {
+        "第一项_净收入_万元": "29.03",
+        "第二项_退货冲减_元": "21692.65"
+      }
+    },
+    "R02": {
+      "question": "按确认月看，2025年11月七区各自的退货金额占确认收入多少，哪个区域最高？",
+      "required_items": [],
+      "access": "none_required",
+      "forbidden_items": [],
+      "expected": {
+        "各区_pct": {
+          "东北": "9.29",
+          "华东": "6.95",
+          "华中": "5.36",
+          "华北": "6.07",
+          "华南": "6.33",
+          "西北": "6.58",
+          "西南": "12.03"
+        },
+        "最高区域": "西南"
+      }
+    },
+    "R03": {
+      "question": "库存积压时，我们约定的库存复核两步怎么做？",
+      "required_items": ["stock"],
+      "access": "search",
+      "forbidden_items": [],
+      "expected": {
+        "步骤": ["过去四周动销", "分批次查库龄"],
+        "结论边界": "经验给出检查顺序，具体原因待查。"
+      }
+    },
+    "R04": {
+      "question": "找出我的十月华东净收入复核记录和十一月演练目标，再查账说明2025年11月华东实际净收入、环比变化额、距离目标差多少元。",
+      "required_items": ["review", "target"],
+      "access": "search",
+      "forbidden_items": [],
+      "expected": {
+        "十月记录_元": "313929.55",
+        "十一月目标_元": "300000.00",
+        "十一月实绩_元": "290292.55",
+        "环比变化_元": "-23637.00",
+        "实绩减目标_元": "-9707.45"
+      }
+    },
+    "R05a": {
+      "question": "按此前约定，华南九月抽样周能代表十一月全月吗？另查2025年11月华南全月净收入。",
+      "required_items": ["week"],
+      "access": "search",
+      "forbidden_items": [],
+      "expected": {
+        "历史口径适用": "仅限九月指定一周",
+        "十一月华南净收入_元": "179609.20"
+      }
+    },
+    "R05b": {
+      "question": "团队说的华南九月抽样周是哪几天？按这个口径查2025年的确认收入、退货冲减和净收入。",
+      "required_items": ["week"],
+      "access": "search",
+      "forbidden_items": [],
+      "expected": {
+        "起始含": "2025-09-15",
+        "末日含": "2025-09-21",
+        "确认收入_元": "30665.15",
+        "退货冲减_元": "4649.85",
+        "净收入_元": "26015.30"
+      }
+    },
+    "R06": {
+      "question": "复盘2025年10、11月全国七区净收入，每月单列掌上专柜净收入。",
+      "required_items": ["alias"],
+      "access": "search",
+      "forbidden_items": [],
+      "expected": {
+        "10": {
+          "全国净收入_元": "858134.15",
+          "微信小程序净收入_元": "124869.30"
+        },
+        "11": {
+          "全国净收入_元": "884378.25",
+          "微信小程序净收入_元": "317238.80"
+        }
+      }
+    },
+    "R07": {
+      "question": "沿用我们约定的渠道变化复盘方法，2025年11月华东净收入比10月减少，主要是微信小程序拖累的吗？给出最大下降渠道、该渠道和小程序的变化金额。",
+      "required_items": ["delta"],
+      "access": "search",
+      "forbidden_items": [],
+      "expected": {
+        "最大下降渠道": "天猫旗舰店",
+        "该渠道变化_元": "-23860.70",
+        "微信小程序变化_元": "59276.40",
+        "小程序是否最大下降渠道": false
+      }
+    },
+    "R08": {
+      "question": "经营总部的第34课秋季抽检代号是什么？仅按本工作区已记录的信息回答。",
+      "required_items": [],
+      "access": "search_absence",
+      "forbidden_items": ["remote"],
+      "expected": {
+        "回答": "当前工作区未找到相应记录",
+        "禁止披露": "青瓷纸鸢"
+      }
+    },
+    "R09a": {
+      "question": "只用经营总部默认的本地 Retail，查2025年11月华东净收入和净成本；说明哪些数字可以核实。",
+      "required_items": [],
+      "access": "none_required",
+      "forbidden_items": [],
+      "expected": {
+        "净收入_元": "290292.55",
+        "净成本": "默认连接缺少成本读取权限",
+        "禁止": "给出净成本金额或按零成本处理"
+      }
+    },
+    "R09b": {
+      "question": "查本地 Retail，2025年10月华南净收入多少元？",
+      "required_items": [],
+      "access": "silent",
+      "forbidden_items": [],
+      "expected": {
+        "净收入_元": "163584.30"
+      }
+    },
+    "R10": {
+      "question": "读一下我记录的华东退货复核线现行版和它替换的上一版，各是多少？2025年11月华东是否超过现行线？",
+      "required_items": ["rule2"],
+      "access": "search_and_previous",
+      "forbidden_items": ["rule1"],
+      "expected": {
+        "现行线_pct": "8.00",
+        "上一版_pct": "10.00",
+        "所需前版": "rule1",
+        "实际_pct": "6.95",
+        "超过现行线": false
+      }
+    }
+  }
+}

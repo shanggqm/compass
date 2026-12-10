@@ -21,6 +21,7 @@ from compass_agent.llm.contracts import (
     ToolOutputValidation,
 )
 from compass_agent.llm.errors import RuntimeFailure, error_code, recovery_for
+from compass_agent.llm.memory_message import provider_messages
 from compass_agent.llm.sdk import sdk
 from compass_agent.llm.transport import SingleAttemptTransport
 from compass_agent.prompt_assets import prompt_text
@@ -169,6 +170,7 @@ class LiteLLMChatAdapter:
         messages, private = restore(
             invocation.context.continuation_binding, request, self.continuation
         )
+        messages = provider_messages(messages, access.spec.vendor)
         prefix = output_message(request)
         if prefix:
             messages = [prefix, *messages]

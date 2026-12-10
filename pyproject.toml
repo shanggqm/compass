@@ -42,3 +42,7 @@ include = [
 [tool.pytest.ini_options]
 testpaths = ["apps/agent/tests", "apps/memory/tests", "tools/data-seed/tests"]
 addopts = "--import-mode=importlib"
+
+[tool.ruff.lint.per-file-ignores]
+# Published migrations are checksum-pinned in installed databases.
+"apps/memory/db/main/migrations/versions/0004_personal_profile.py" = ["E501"]

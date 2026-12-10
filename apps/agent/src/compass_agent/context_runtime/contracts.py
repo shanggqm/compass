@@ -77,3 +77,4 @@ class PreparedContext:
     receipt: dict
     selections: tuple[Selection, ...] = field(default_factory=tuple)
     compactions: tuple[Compaction, ...] = field(default_factory=tuple)
+    memory_extension_text: str | None = None

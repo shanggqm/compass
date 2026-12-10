@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Search, ArrowUpRight, Server, RefreshCw } from "lucide-react";
+import { Plus, Search, ArrowUpRight, Server, RefreshCw, Info, History } from "lucide-react";
 import type { PagePayload } from "@/contracts/page";
 import { useDocumentSession } from "@/components/shell/session-boundary";
 import { AppLink } from "@/components/shell/app-link";
@@ -168,18 +168,19 @@ function PlatformModels() {
   return (
     <section className="model-page">
       <UiPageHeading title="模型 Provider">
-        <button onClick={() => setEditing("new")}>
-          <Plus size={17} />
+        <button type="button" onClick={() => setEditing("new")}>
+          <Plus size={16} aria-hidden="true" />
           添加 Provider
         </button>
       </UiPageHeading>
       <div className="model-notice">
-        配置面向所有租户生效。支持 LiteLLM 的生成模型协议；平台控制分析 Chat
-        的可用模型，决策模型在管理端测试。
+        <Info size={16} aria-hidden="true" className="model-notice-icon" />
+        <span>
+          配置面向所有租户生效。支持 LiteLLM 的生成模型协议；平台控制分析 Chat
+          的可用模型，决策模型在管理端测试。
+        </span>
       </div>
-      <ObservabilityPanel providers={data?.items ?? []} />
-      <ReliabilityPanel />
-      <section className="panel model-list-panel">
+      <section className="panel model-list-panel" aria-label="模型 Provider 列表">
         <form
           className="model-filters"
           data-editor-ignore
@@ -190,7 +191,7 @@ function PlatformModels() {
           }}
         >
           <label className="model-search">
-            <Search size={16} />
+            <Search size={15} aria-hidden="true" className="model-search-icon" />
             <input
               aria-label="搜索模型 Provider"
               placeholder="搜索模型名称或别称"
@@ -214,17 +215,23 @@ function PlatformModels() {
           <button className="secondary" type="submit">
             搜索
           </button>
-          <button type="button" className="icon-button" aria-label="刷新模型列表" onClick={reload}>
-            <RefreshCw size={17} />
+          <button
+            type="button"
+            className="secondary model-refresh-btn"
+            aria-label="刷新模型列表"
+            title="刷新模型列表"
+            onClick={reload}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
           </button>
         </form>
         {error && (
-          <p role="alert" className="form-error">
-            {error}
-            <button className="secondary compact" onClick={reload}>
+          <div role="alert" className="form-error model-list-error">
+            <span>{error}</span>
+            <button type="button" className="secondary compact" onClick={reload}>
               重新加载
             </button>
-          </p>
+          </div>
         )}
         {loading ? (
           <div className="model-empty" role="status">
@@ -236,91 +243,117 @@ function PlatformModels() {
               <table className="model-table">
                 <thead>
                   <tr>
-                    <th>模型 / 别称</th>
-                    <th>类型与连接</th>
-                    <th>状态</th>
-                    <th>Chat 可见</th>
-                    <th>最近测试</th>
-                    <th>操作</th>
+                    <th className="model-col-name">模型 / 别称</th>
+                    <th className="model-col-conn">类型与连接</th>
+                    <th className="model-col-status">状态</th>
+                    <th className="model-col-chat">Chat 可见</th>
+                    <th className="model-col-test">最近测试</th>
+                    <th className="model-col-actions">操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.items.map((provider) => (
                     <tr key={provider.id}>
                       <td>
-                        <strong>{provider.alias}</strong>
-                        <small>{provider.api_model}</small>
-                        <small>
-                          {provider.vendor} · v{provider.version}
-                        </small>
+                        <div className="model-cell-stack">
+                          <strong className="model-alias">{provider.alias}</strong>
+                          <code className="model-api-name">{provider.api_model}</code>
+                          <span className="model-meta">
+                            {provider.vendor} · v{provider.version}
+                          </span>
+                        </div>
                       </td>
                       <td>
-                        <span className="status status-muted">
-                          {provider.kind === "llm" ? "LLM" : "决策模型"}
-                        </span>
-                        <small className="model-url" title={provider.base_url}>
-                          {provider.base_url}
-                        </small>
-                        <small>
-                          {provider.has_api_key
-                            ? "密钥已配置"
-                            : provider.has_connection_params
-                              ? "原生认证参数已配置"
-                              : "使用 SDK 原生认证"}
-                        </small>
+                        <div className="model-cell-stack">
+                          <div>
+                            <span className="status status-muted">
+                              {provider.kind === "llm" ? "LLM" : "决策模型"}
+                            </span>
+                          </div>
+                          {provider.base_url && (
+                            <span className="model-meta model-url" title={provider.base_url}>
+                              {provider.base_url}
+                            </span>
+                          )}
+                          <span className="model-meta">
+                            {provider.has_api_key
+                              ? "密钥已配置"
+                              : provider.has_connection_params
+                                ? "原生认证参数已配置"
+                                : "使用 SDK 原生认证"}
+                          </span>
+                        </div>
                       </td>
-                      <td>
+                      <td className="model-col-nowrap">
                         <span className={`status ${provider.enabled ? "" : "status-muted"}`}>
                           {provider.enabled ? "已启用" : "已停用"}
                         </span>
                       </td>
-                      <td>
-                        {provider.chat_visible && provider.enabled
-                          ? "已开放"
-                          : provider.chat_supported
-                            ? "未开放"
-                            : "仅管理端"}
+                      <td className="model-col-nowrap">
+                        <span
+                          className={`model-chat-flag ${
+                            provider.chat_visible && provider.enabled
+                              ? "is-open"
+                              : provider.chat_supported
+                                ? "is-closed"
+                                : "is-admin"
+                          }`}
+                        >
+                          {provider.chat_visible && provider.enabled
+                            ? "已开放"
+                            : provider.chat_supported
+                              ? "未开放"
+                              : "仅管理端"}
+                        </span>
                       </td>
                       <td>
                         {provider.latest_test ? (
-                          <>
-                            <span>
+                          <div className="model-cell-stack">
+                            <span
+                              className={`model-test-status ${provider.latest_test.stale ? "is-stale" : ""}`}
+                            >
                               {modelStatus[provider.latest_test.status] ??
                                 provider.latest_test.status}
                               {provider.latest_test.stale ? " · 已过期" : ""}
                             </span>
-                            <small>
-                              绑定版本 {provider.latest_test.binding_version} ·{" "}
+                            <span className="model-meta">
+                              v{provider.latest_test.binding_version} ·{" "}
                               {provider.latest_test.capabilities
                                 .map(
                                   (name) =>
                                     capabilityNames[name as keyof typeof capabilityNames] ?? name,
                                 )
                                 .join("、") || "基础调用"}
-                            </small>
-                            <small>
+                            </span>
+                            <span className="model-meta model-time">
                               {new Date(provider.latest_test.started_at).toLocaleString("zh-CN")}
-                            </small>
-                          </>
+                            </span>
+                          </div>
                         ) : (
                           <span className="muted">尚未测试</span>
                         )}
                       </td>
-                      <td>
+                      <td className="model-col-actions-cell">
                         <div className="model-row-actions">
                           <button
+                            type="button"
                             className="secondary compact"
                             onClick={() => setEditing(provider)}
                           >
                             编辑
                           </button>
                           <button
+                            type="button"
                             className="secondary compact"
                             onClick={() => setTesting(provider)}
                           >
                             测试
                           </button>
-                          <button className="model-link" onClick={() => void showChanges(provider)}>
+                          <button
+                            type="button"
+                            className="model-link"
+                            onClick={() => void showChanges(provider)}
+                          >
                             变更记录
                           </button>
                         </div>
@@ -331,11 +364,12 @@ function PlatformModels() {
               </table>
             </div>
             <div className="model-pagination">
-              <span>
+              <span className="model-pagination-summary">
                 共 {data.total} 个 Provider · 第 {page} 页
               </span>
               <div className="actions">
                 <button
+                  type="button"
                   className="secondary compact"
                   disabled={page <= 1}
                   onClick={() => setPage((value) => value - 1)}
@@ -343,6 +377,7 @@ function PlatformModels() {
                   上一页
                 </button>
                 <button
+                  type="button"
                   className="secondary compact"
                   disabled={page * data.page_size >= data.total}
                   onClick={() => setPage((value) => value + 1)}
@@ -355,18 +390,26 @@ function PlatformModels() {
         ) : (
           !error && (
             <div className="model-empty">
-              <Server size={32} />
+              <Server size={28} aria-hidden="true" />
               <h3>{q || kind ? "没有匹配的模型" : "添加第一个模型 Provider"}</h3>
               <p>
                 {q || kind
                   ? "调整搜索条件后重试。"
                   : "从模型目录选择模型，配置连接信息并验证能力。"}
               </p>
-              {!q && !kind && <button onClick={() => setEditing("new")}>添加 Provider</button>}
+              {!q && !kind && (
+                <button type="button" onClick={() => setEditing("new")}>
+                  添加 Provider
+                </button>
+              )}
             </div>
           )
         )}
       </section>
+      <div className="model-ops-stack">
+        <ObservabilityPanel providers={data?.items ?? []} />
+        <ReliabilityPanel />
+      </div>
       {editing && (
         <ProviderEditor
           provider={editing === "new" ? undefined : editing}
@@ -380,6 +423,7 @@ function PlatformModels() {
       {changes && (
         <Modal
           open
+          placement="right"
           title={`${changes.provider.alias} · 变更记录`}
           description="仅记录配置字段、版本与操作者，不包含凭据或模型输入输出。"
           onClose={() => setChanges(null)}
@@ -387,18 +431,28 @@ function PlatformModels() {
           <div className="model-changes">
             {changes.data.items.length ? (
               changes.data.items.map((item) => (
-                <article key={item.operation_id}>
-                  <strong>
-                    版本 {item.before_version ?? "新建"} → {item.after_version}
-                  </strong>
-                  <p>{item.changed_fields.join("、")}</p>
-                  <small className="muted">
-                    {new Date(item.created_at).toLocaleString("zh-CN")} · {item.actor_user_id}
-                  </small>
+                <article className="model-change-item" key={item.operation_id}>
+                  <div className="model-change-head">
+                    <span className="model-change-version">
+                      <History size={13} aria-hidden="true" />
+                      版本 {item.before_version ?? "新建"} → {item.after_version}
+                    </span>
+                    <span className="model-meta model-time">
+                      {new Date(item.created_at).toLocaleString("zh-CN")}
+                    </span>
+                  </div>
+                  <div className="model-change-fields">
+                    {item.changed_fields.map((field) => (
+                      <span className="model-change-pill" key={field}>
+                        {field}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="model-meta">操作者：{item.actor_user_id}</span>
                 </article>
               ))
             ) : (
-              <p>暂无变更记录。</p>
+              <p className="muted">暂无变更记录。</p>
             )}
           </div>
         </Modal>

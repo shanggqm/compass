@@ -66,7 +66,7 @@ def test_empty_optional_provider_environment_is_unconfigured(monkeypatch):
 
 
 def test_intent_is_derived_from_scene_dictionary():
-    assert len(catalog()[1]) == 40
+    assert len(catalog()[1]) == 41
     value = intent_for_scene("SC-02")
     assert set(value.model_dump()) == {"category_id", "scene_id"}
     assert value.category_id == "business_channel"

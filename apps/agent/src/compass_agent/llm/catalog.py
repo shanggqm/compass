@@ -51,6 +51,16 @@ PRESETS = [
         base_url="https://api.typesafe.ai/v1",
         capabilities=capabilities("decision", "typesafe"),
     ),
+    CatalogItem(
+        id="openai-decisions/gpt-6-luna",
+        vendor="openai",
+        api_model="gpt-6-luna",
+        kind="decision",
+        adapter_supported=True,
+        source="openai_decisions",
+        base_url="https://api.openai.com/v1",
+        capabilities=capabilities("decision", "openai", "gpt-6-luna"),
+    ),
 ]
 
 
@@ -148,6 +158,10 @@ def catalog_page(q: str, vendor: str | None, page: int, page_size: int) -> Catal
 
 def binding(catalog_id: str, api_model: str) -> tuple[str, str, str, str | None]:
     namespace, separator, name = catalog_id.partition("/")
+    if namespace == "openai-decisions" or catalog_id.strip() == "openai/gpt-6-luna":
+        if not separator or not name.strip() or not api_model.strip():
+            raise RuntimeFailure("validation_failed")
+        return "openai", "decision", "openai_decision", None
     if namespace in {"aliyun", "typesafe", "systemone"}:
         if not separator or not name.strip() or not api_model.strip():
             raise RuntimeFailure("validation_failed")

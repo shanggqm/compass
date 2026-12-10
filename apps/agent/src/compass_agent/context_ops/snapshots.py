@@ -40,6 +40,8 @@ class Snapshots:
         if aware(snapshot.expires_at) <= datetime.now(UTC):
             raise ModelError("snapshot_expired_or_revoked", 409)
         scope = snapshot.access_scope_json
+        if "actor_id" in scope and scope["actor_id"] != str(self.context.actor_user_id):
+            raise ModelError("forbidden", 403)
         refs = list(scope.get("source_refs", []))
         for access in scope.get("access_refs", []):
             if (access["tenant_id"], access["workspace_id"]) != (

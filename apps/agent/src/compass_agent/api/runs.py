@@ -163,7 +163,12 @@ def build_agent_executor(settings, engine, app_state, model_service, *, budget=N
     from compass_agent.scheduler.service import ScheduleService
     from compass_agent.settings import AutonomyModelProfile
 
-    config = budget if budget is not None else budget_snapshot(settings)
+    config = budget
+    if config is None:
+        from sqlalchemy.orm import Session
+
+        with Session(engine) as tx:
+            config = budget_snapshot(settings, tx)
     connections = DataConnections(engine, settings)
     executor = RunService(
         model_service,

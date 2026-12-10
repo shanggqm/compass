@@ -36,7 +36,11 @@
 
 ## 跨会话记忆
 
-启用 Memory 服务并发布三个工具声明后，新 Run 从可信身份取得租户、工作区和用户。主对话常驻 `memory_save`、`memory_forget`。保存各条独立记忆时，默认采用个人作用域，中期例外缺省有效期为 60 天。新写入使用个人作用域。变更偏好时向保存工具传入原条目的 `replaces_id`，Memory 累加版本并返回被替代条目。显式遗忘会尝试恢复上一版。遗忘使用上下文中的 ID，或使用正文关键词定位唯一精确匹配。分析、归因、复盘或显式翻查按需装配 `memory_search`；检索回执保留匹配层级，最近条目兜底只作背景参考。三项操作经 `MEMORY_API_URL` 调用独立服务，使用 `COMPASS_MEMORY_INTERNAL_TOKEN` 鉴权，单次请求的总时限为 1.5 秒。
+主对话常驻 `memory_save`、`memory_forget`。新写入保存在个人作用域，中期例外缺省有效期为 60 天。修订时向保存工具传入原条目的 `replaces_id`，遗忘使用条目 ID 或唯一精确匹配的关键词。显式保存与异步抽取由 Agent 计算 1024 维向量，凭据查询与网络调用共用 2 秒期限，失败时继续保存正文。
+
+分析、归因、复盘及显式翻查按场景装配两项只读工具。`memory_search` 支持类型筛选和历史业务日期，查询向量默认限时 250ms，向量不可用时由 Memory 以词法和标签召回。`memory_get` 返回当前身份可读的条目、来源摘录和可见一跳版本。结果以 XML 和按类型生成的使用提示交给模型。排名、分数和分段耗时保存在按调用去重的受限 ContextOps 加密快照，通过原 Run 与调用身份复核后读取。工具使用 `MEMORY_API_URL` 和 `COMPASS_MEMORY_INTERNAL_TOKEN`，每次 Memory HTTP 请求总时限 1.5 秒。
+
+完整发布第 34 课资产后，新 Run 冻结 `memoryVersion=2`。v1 Run 沿用其 PromptOps 代次的三个声明、原关键词搜索和回执。
 
 首次升级已有 PromptOps 发布库时，从根目录加载根环境，执行 `uv run --env-file .env --package compass-agent python -m compass_agent.promptops.sync` 预览，再加 `--apply` 发布。已开始的 Run 继续使用其冻结清单。
 
@@ -44,7 +48,7 @@
 
 Runtime 默认工具集为空。产品入口 compass_definition() 装配 todo、database、python、workflow 及经授权的定时任务工具：
 
-- final_answer：新 Run 传入 `mode=plain|evidence` 与可选 `artifactFormat`，触发无工具的独立流式回答。混批先执行工作工具，再返回延期回执；交付前后复核来源，最终保存正文、引用与附件。交付前至多增加一次受原预算约束的工作复核；`completion=partial` 保留未完成状态。旧 Run 沿冻结协议处理候选和审阅。
+- final_answer：新 Run 传入 `mode=plain|evidence` 与可选 `artifactFormat`，触发无工具的独立流式回答。混批先执行工作工具，再返回延期回执；交付前后复核来源，最终保存正文、引用与附件。工作阶段先核对完成度，单独调用成功即进入回答阶段；`completion=partial` 保留未完成状态。旧 Run 沿冻结协议处理候选和审阅。
 - todo_write：模型登记和维护任务计划。
 - database_query：模型只传 `sql`，通过 `information_schema` 探查获准表列，再按完整 `schema.table` 路由到唯一授权连接。多连接元信息按一次模型调用展示进度，每条连接独立复核权限并保存查询回执。列名错误返回授权候选，SAVEPOINT 保持事务可继续。结果同时返回 `resultId` / `sourceQueryId`。账号权限与 RLS 继续约束数据，MySQL 当前提供连接配置与探测。
 - python_analysis：沙箱可用时执行通用分析代码；输入必须是当前 owner、租户和 Run 授权的数据引用。当前产物通道保留 PNG。同用户、租户与工作区复用一个 Sandbox，默认并行 2 个独立进程；每次调用的当前目录、`output_dir`、`chart_path` 独立，`shared_dir=/workspace/shared` 共享文件。图表写 `chart_path` 或相对 `chart.png`，共享同名文件由调用者协调。空闲 600 秒且无活动命令后回收容器和工作卷；已交付产物沿 ArtifactStore 保留。跨 Run 复用会复核全部输入来源权限，命令按独立 ID 取消和恢复。可变共享文件使代码/input 指纹不足以复用结果，因此 Python 调用不参与 Goal 结果去重。

@@ -8,7 +8,10 @@ import psycopg
 from psycopg.rows import DictRow, dict_row
 
 FOUNDATION = "0001_memory_foundation"
-REVISION = "0002_write_pipeline_evolution"
+EVOLUTION = "0002_write_pipeline_evolution"
+HYBRID = "0003_hybrid_search_indexes"
+PROFILE_FIELDS = "0004_personal_profile"
+REVISION = "0005_profile_document"
 MIGRATOR = "compass_memory_migrator"
 RUNTIME = "compass_memory_runtime"
 

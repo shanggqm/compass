@@ -99,21 +99,24 @@ export function ReliabilityPanel() {
     .filter((event) => event.text)
     .map((event) => event.text)
     .join("");
+  const resultState = busy ? "running" : report ? (report.passed ? "passed" : "failed") : "idle";
   return (
     <section className="panel reliability-panel" aria-label="可靠性模拟测试" aria-busy={busy}>
-      <div className="reliability-heading">
-        <div>
-          <p className="eyebrow">
-            <FlaskConical size={15} aria-hidden="true" /> RELIABILITY LAB
+      <div className="model-panel-head">
+        <div className="model-panel-title">
+          <div className="model-panel-title-row">
+            <FlaskConical size={16} aria-hidden="true" className="model-panel-icon" />
+            <h3>可靠性模拟测试</h3>
+            <span className="status status-muted">模拟供应商 · 无模型费用</span>
+          </div>
+          <p className="model-panel-desc">
+            选择故障场景，观察一次逻辑调用如何恢复、停止和释放资源。
           </p>
-          <h3>可靠性模拟测试</h3>
-          <p className="muted">选择故障场景，观察一次逻辑调用如何恢复、停止和释放资源。</p>
         </div>
-        <span className="status status-muted">模拟供应商 · 无模型费用</span>
       </div>
       <div className="reliability-controls">
-        <label>
-          演示场景
+        <label className="reliability-scenario-field">
+          <span>演示场景</span>
           <select
             aria-label="可靠性演示场景"
             value={scenario}
@@ -127,16 +130,18 @@ export function ReliabilityPanel() {
             ))}
           </select>
         </label>
-        <button disabled={busy || !catalog} onClick={() => void run()}>
-          <Play size={16} aria-hidden="true" />
-          运行场景
-        </button>
-        {busy && (
-          <button className="secondary" onClick={() => active.current?.abort()}>
-            <Square size={15} aria-hidden="true" />
-            停止演示
+        <div className="reliability-control-actions">
+          <button type="button" disabled={busy || !catalog} onClick={() => void run()}>
+            <Play size={15} aria-hidden="true" />
+            运行场景
           </button>
-        )}
+          {busy && (
+            <button type="button" className="secondary" onClick={() => active.current?.abort()}>
+              <Square size={14} aria-hidden="true" />
+              停止演示
+            </button>
+          )}
+        </div>
       </div>
       {selected && (
         <div className="reliability-expectation">
@@ -163,7 +168,7 @@ export function ReliabilityPanel() {
           ],
           ["可用 / 隔离槽", capacity ? `${capacity.available} / ${capacity.quarantined}` : "—"],
         ].map(([label, value]) => (
-          <div key={label}>
+          <div className="reliability-metric-card" key={label}>
             <span>{label}</span>
             <strong>{value}</strong>
           </div>
@@ -174,17 +179,19 @@ export function ReliabilityPanel() {
           {error}
         </p>
       )}
-      <p role="status" className="reliability-result">
+      <p role="status" className="reliability-result" data-state={resultState}>
         {busy ? (
           "正在执行场景…"
         ) : report ? (
           <>
             {report.passed ? (
-              <CheckCircle2 size={18} aria-hidden="true" />
+              <CheckCircle2 size={16} aria-hidden="true" />
             ) : (
-              <CircleAlert size={18} aria-hidden="true" />
+              <CircleAlert size={16} aria-hidden="true" />
             )}
-            {report.passed ? "场景符合预期" : "场景与预期不符"} · {report.duration_ms} ms
+            <span>
+              {report.passed ? "场景符合预期" : "场景与预期不符"} · {report.duration_ms} ms
+            </span>
           </>
         ) : (
           "等待运行"
@@ -192,7 +199,7 @@ export function ReliabilityPanel() {
       </p>
       {(events.length > 0 || report) && (
         <div className="reliability-live">
-          <div>
+          <div className="reliability-live-card">
             <h4>实时事件</h4>
             <ol aria-label="演示事件记录">
               {events.map((event, index) => (
@@ -203,12 +210,14 @@ export function ReliabilityPanel() {
               ))}
             </ol>
           </div>
-          <div>
+          <div className="reliability-live-card">
             <h4>输出预览</h4>
             <pre className="model-prose" aria-label="演示输出预览">
               {preview || "尚无正文分片"}
             </pre>
-            <p className="muted">片段实时展示；完整成功后才成为可提交结果。</p>
+            <p className="muted reliability-preview-note">
+              片段实时展示；完整成功后才成为可提交结果。
+            </p>
           </div>
         </div>
       )}
@@ -221,7 +230,7 @@ export function ReliabilityPanel() {
                 次供应商请求
                 {call.result.error_code ? ` · ${modelErrorMessage(call.result.error_code)}` : ""}
               </summary>
-              <p>
+              <p className="reliability-call-meta">
                 结束原因：{call.result.execution?.stop_reason} · 排队{" "}
                 {call.result.execution?.queue_wait_ms} ms · 输入 / 输出用量：
                 {call.result.usage?.input_tokens ?? "未知"} /{" "}
@@ -238,7 +247,9 @@ export function ReliabilityPanel() {
                   <span>{attempt.cleanup_confirmed ? "资源清理已确认" : "资源关闭未确认"}</span>
                 </div>
               ))}
-              {call.result.upstream_outcome_unknown && <p>上游结果未知，可能已产生用量。</p>}
+              {call.result.upstream_outcome_unknown && (
+                <p className="reliability-call-warn">上游结果未知，可能已产生用量。</p>
+              )}
             </details>
           ))}
         </div>

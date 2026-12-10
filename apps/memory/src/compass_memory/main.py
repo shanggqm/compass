@@ -1,15 +1,17 @@
 import logging
 import os
+from datetime import UTC, datetime
 from secrets import compare_digest
 from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 
-from . import items
+from . import items, recall
 from .database import REVISION, ConfigurationError, connect
 
 app = FastAPI(title="Compass Memory", version="0.1.0")
@@ -40,6 +42,13 @@ async def authorize(request: Request, call_next):
     return await call_next(request)
 
 
+@app.exception_handler(RequestValidationError)
+def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # A rejected vector may contain nonfinite values, which cannot be echoed as JSON.
+    details = [{field: error[field] for field in ("loc", "msg", "type")} for error in exc.errors()]
+    return JSONResponse({"detail": details}, status_code=422)
+
+
 @app.exception_handler(psycopg.Error)
 @app.exception_handler(ConfigurationError)
 def unavailable(request: Request, exc: Exception) -> JSONResponse:
@@ -65,14 +74,41 @@ def readiness() -> Health:
     return Health()
 
 
+def recall_clock() -> datetime:
+    return datetime.now(UTC)
+
+
+type RecallClock = Annotated[datetime, Depends(recall_clock)]
+
+
 @app.get(INTERNAL + "/preload")
-def preload(request: Request) -> items.Preload:
-    return items.preload(request.state.scope)
+def preload(request: Request, now: RecallClock, profile_only: bool = False) -> items.Preload:
+    return items.preload(request.state.scope, now, profile_only=profile_only)
 
 
-@app.post(INTERNAL + "/search")
-def search(body: items.Search, request: Request) -> items.Results:
+@app.post(INTERNAL + "/search", response_model_exclude_unset=True)
+def search(
+    body: recall.HybridSearch | items.Search, request: Request, now: RecallClock
+) -> recall.HybridResults | items.Results:
+    if isinstance(body, recall.HybridSearch):
+        try:
+            return recall.hybrid_search(request.state.scope, body, now)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     return items.search(request.state.scope, body)
+
+
+@app.get(INTERNAL + "/recall/{item_id}", response_model_exclude_unset=True)
+def recall_detail(
+    item_id: UUID, request: Request, now: RecallClock, as_of: AwareDatetime | None = None
+) -> recall.RecallItem:
+    try:
+        result = recall.recall_item(request.state.scope, item_id, as_of, now)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if result is None:
+        raise HTTPException(404, "Memory item unavailable")
+    return result
 
 
 @app.post(INTERNAL + "/items")

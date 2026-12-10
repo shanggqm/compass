@@ -39,6 +39,8 @@ def validate_endpoint(value: str, adapter: str, origins: str) -> str:
             raise ModelError("endpoint_not_allowed") from None
     if adapter == "systemone_decision" and url.path.endswith("/systemone"):
         raise ModelError("endpoint_not_allowed") from None
+    if adapter == "openai_decision" and url.path.endswith("/decisions"):
+        raise ModelError("endpoint_not_allowed") from None
     return origin + url.path
 
 

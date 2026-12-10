@@ -26,6 +26,14 @@ export const MODEL_ERRORS = {
     status: 422,
   },
   invalid_generation_defaults: { message: "默认输出 token 超过配置允许的范围。", status: 422 },
+  analysis_budget_required: {
+    message: "请展开分析预算，填写 token 上限和单价后再开放 Chat。",
+    status: 422,
+  },
+  analysis_budget_connection_params: {
+    message: "受预算控制的分析暂不支持自定义连接参数。",
+    status: 422,
+  },
   generation_profile_review_required: {
     message: "更换型号或端点时，请重新提交或清空生成配置。",
     status: 422,

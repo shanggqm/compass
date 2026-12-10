@@ -36,6 +36,7 @@ class RunRoute:
     task_type: str = ""
     schema_output: bool = False
     required_tools: tuple[str, ...] = ()
+    preload_memory: bool = False
 
 
 def initial_messages(

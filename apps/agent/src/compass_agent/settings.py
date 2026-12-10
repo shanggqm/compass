@@ -42,8 +42,11 @@ class AutonomyModelProfile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     provider_id: UUID
-    binding_version: int = Field(ge=1)
+    binding_version: int | None = Field(default=None, ge=1)
     sdk_model: str | None = Field(min_length=1, max_length=200)
+    api_model: str | None = Field(
+        default=None, min_length=1, max_length=200, exclude_if=lambda v: v is None
+    )
     api_base: str = Field(max_length=2048)
     input_tokens: int = Field(ge=1, le=1_050_000)
     output_tokens: int = Field(ge=1, le=32768)
@@ -123,7 +126,10 @@ class Settings(BaseSettings):
     compass_langfuse_base_url: str = ""
     compass_langfuse_public_key: str = ""
     compass_langfuse_secret_key: SecretStr = SecretStr("")
+    compass_memory_enabled: bool = True
+    compass_memory_proactive_extension_enabled: bool = True
     compass_memory_async_extract_enabled: bool = True
+    compass_memory_embed_search_timeout_ms: int = Field(default=250, gt=0, le=250)
     compass_memory_extract_min_confidence: float = Field(default=0.85, ge=0.85, le=1)
     compass_memory_extract_max_items: int = Field(default=2, ge=0, le=2)
     memory_api_url: str = "http://127.0.0.1:8103"

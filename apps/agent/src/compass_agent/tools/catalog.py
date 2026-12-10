@@ -6,7 +6,9 @@ from compass_agent.tools.builtin.final_answer import SPEC as FINAL_ANSWER
 from compass_agent.tools.builtin.goal import SPEC as GOAL
 from compass_agent.tools.builtin.load_skill import SPEC as LOAD_SKILL
 from compass_agent.tools.builtin.memory_forget import SPEC as MEMORY_FORGET
+from compass_agent.tools.builtin.memory_get import SPEC as MEMORY_GET
 from compass_agent.tools.builtin.memory_save import SPEC as MEMORY_SAVE
+from compass_agent.tools.builtin.memory_search import LEGACY_SPEC as LEGACY_MEMORY_SEARCH
 from compass_agent.tools.builtin.memory_search import SPEC as MEMORY_SEARCH
 from compass_agent.tools.builtin.python_analysis import SPEC as PYTHON_ANALYSIS
 from compass_agent.tools.builtin.read_tool_result import SPEC as READ_TOOL_RESULT
@@ -46,6 +48,7 @@ TOOLS: tuple[ToolSpec, ...] = (
     MEMORY_SAVE,
     MEMORY_FORGET,
     MEMORY_SEARCH,
+    MEMORY_GET,
     SEARCH_SEMANTICS,
     SEARCH_DOCUMENTS,
     READ_DOCUMENT,
@@ -60,7 +63,11 @@ TOOLS: tuple[ToolSpec, ...] = (
 
 def selected(context: CatalogContext) -> tuple[ToolSpec, ...]:
     return tuple(
-        spec for spec in TOOLS if spec.capability in context.enabled and spec.available(context)
+        LEGACY_MEMORY_SEARCH if spec is MEMORY_SEARCH and context.memory_version == 1 else spec
+        for spec in TOOLS
+        if spec.capability in context.enabled
+        and spec.available(context)
+        and (spec is not MEMORY_GET or context.memory_version == 2)
     )
 
 

@@ -48,7 +48,8 @@ class Provider(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('llm','decision')", name="ck_model_provider_kind"),
         CheckConstraint(
-            "adapter IN ('litellm_chat','systemone_decision')", name="ck_model_provider_adapter"
+            "adapter IN ('litellm_chat','systemone_decision','openai_decision')",
+            name="ck_model_provider_adapter",
         ),
         CheckConstraint("kind = 'llm' OR chat_visible = false", name="ck_model_provider_chat_kind"),
         CheckConstraint(

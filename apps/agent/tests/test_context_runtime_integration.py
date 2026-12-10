@@ -241,7 +241,7 @@ def test_published_assembly_matrix_and_durable_deliveries(targets):
             )
             (scene_file,) = PromptReader.load_exact(tx, generation, ["support/routing/scenes.json"])
             scenes = json.loads(scene_file.body)["scenes"]
-            assert len(scenes) == 40 and all(row["sop"] for row in scenes.values())
+            assert len(scenes) == 41 and all(row["sop"] for row in scenes.values())
             initial = {
                 "items": [
                     {
@@ -1165,6 +1165,7 @@ def test_memory_recent_chat_visibility_and_cache_recovery(targets, monkeypatch):
 
 
 def test_restored_unsent_model_rechecks_memory_and_replays_accepted_call(targets, monkeypatch):
+    from compass_agent.context_runtime.memory_provider import render_preload
     from compass_agent.context_runtime.model_step import call_model
     from compass_agent.runtime.entities import AgentAttempt
     from compass_agent.runtime.journal import RecoveryStop
@@ -1193,16 +1194,17 @@ def test_restored_unsent_model_rechecks_memory_and_replays_accepted_call(targets
         False,
         False,
         deliverable="business_qa",
+        preload_memory=True,
         limits=LIMITS,
     )
     draft = GenerateInput(
         messages=[ChatMessage(role="user", content=request.question)], max_tokens=1024
     )
-    supplied = ["<memory_context>原例外等候遗忘</memory_context>", None]
+    supplied = [[("2025-11-30", "原例外等候遗忘")], []]
     sent = []
 
-    async def memory(*_args, **_kwargs):
-        return supplied.pop(0)
+    async def memory(_store, _trusted, _run_id, as_of, **_options):
+        return render_preload({}, supplied.pop(0), as_of)
 
     async def physical(_step, current, *_args, **_kwargs):
         sent.append(current.model_dump_json())
@@ -1233,7 +1235,8 @@ def test_restored_unsent_model_rechecks_memory_and_replays_accepted_call(targets
 
     try:
         first = worker()
-        monkeypatch.setattr("compass_agent.context_runtime.memory_provider.load_memory", memory)
+        monkeypatch.setattr("compass_agent.context_runtime.memory_provider.load_preload", memory)
+        assert first.context_binding["memoryVersion"] == 2
         monkeypatch.setattr(first, "gate", pause)
         with pytest.raises(RecoveryStop):
             asyncio.run(model(first))

@@ -2,13 +2,23 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from struct import pack, unpack
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from psycopg import sql
 from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StringConstraints,
+    field_validator,
+)
 
 from .database import connect
 from .pipeline import normalize_tags, validity
@@ -17,11 +27,17 @@ type MemoryType = Literal[
     "business_exception",
     "action_tracking",
     "user_preference",
+    "personal_profile",
     "decision_trace",
     "analytical_heuristic",
     "entity_alias",
 ]
 type Level = Literal["user", "workspace"]
+LEGACY_PROFILE_LABELS = {
+    "user_name": "用户姓名",
+    "assistant_name": "助手昵称",
+    "user_address": "日常称呼",
+}
 MID_TERM = {"business_exception", "action_tracking"}
 
 
@@ -45,9 +61,27 @@ type Tags = Annotated[
 ]
 
 
+def validate_embedding(values: list[float]) -> list[float]:
+    # pgvector stores float32, so check the actual representation used by cosine distance.
+    try:
+        packed = pack("1024f", *values)
+        normalized = unpack("1024f", packed)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError("Invalid 1024-dimensional vector") from exc
+    if not any(normalized) or any(abs(value) == float("inf") for value in normalized):
+        raise ValueError("Embedding must be finite and nonzero in float32")
+    return values
+
+
+type Embedding = Annotated[
+    list[FiniteFloat], Field(min_length=1024, max_length=1024), AfterValidator(validate_embedding)
+]
+
+
 class NewItem(Body):
     item_id: Annotated[UUID, Field(strict=False)] | None = None
     replaces_id: Annotated[UUID, Field(strict=False)] | None = None
+    embedding: Embedding | None = None
     content: str = Field(min_length=1, max_length=500)
     memory_type: MemoryType
     scope_level: Literal["user"] = "user"
@@ -103,6 +137,7 @@ class Item(BaseModel):
 
 
 class Preload(BaseModel):
+    personal_profile: list[Item] = Field(default_factory=list)
     user_preferences: list[Item]
     active_business_context: list[Item]
 
@@ -130,16 +165,19 @@ class Deleted(BaseModel):
 
 
 # Reused in every read and the soft delete so time and scope boundaries stay identical.
-VISIBLE = sql.SQL("""
+VISIBILITY = sql.SQL("""
     tenant_id = %(tenant)s AND workspace_id = %(workspace)s
     AND (scope_level = 'workspace' OR user_id = %(user)s)
-    AND status = 'active' AND valid_from <= statement_timestamp()
-    AND (valid_to IS NULL OR valid_to > statement_timestamp())
+    AND status = 'active' AND valid_from <= {at}
+    AND (valid_to IS NULL OR valid_to > {at})
 """)
+VISIBLE = VISIBILITY.format(at=sql.SQL("statement_timestamp()"))
 COLUMNS = sql.SQL("id, content, memory_type, scope_level, valid_from, valid_to, entity_tags")
 
 
 def as_item(row: dict) -> Item:
+    if label := LEGACY_PROFILE_LABELS.get(row["memory_type"]):
+        row = row | {"memory_type": "personal_profile", "content": f"{label}：{row['content']}"}
     return Item.model_validate(
         row
         | {
@@ -149,8 +187,14 @@ def as_item(row: dict) -> Item:
     )
 
 
-def preload(scope: Scope) -> Preload:
-    # Each bucket gets its own SQL LIMIT, using one snapshot and one query.
+def preload(scope: Scope, now: datetime | None = None, *, profile_only=False) -> Preload:
+    # The current profile is independent of the recency-limited buckets.
+    visible = VISIBILITY.format(at=sql.SQL("%(now)s"))
+    profile_query = sql.SQL("""
+        SELECT {} FROM memory_items WHERE {}
+        AND scope_level='user' AND memory_type='personal_profile'
+        ORDER BY created_at DESC,id DESC LIMIT 1
+    """).format(COLUMNS, visible)
     query = sql.SQL("""
         SELECT * FROM
           (SELECT {}, false AS business FROM memory_items WHERE {} AND memory_type='user_preference'
@@ -159,10 +203,13 @@ def preload(scope: Scope) -> Preload:
           (SELECT {}, true AS business FROM memory_items WHERE {} AND memory_tier='mid_term'
            ORDER BY created_at DESC, id DESC LIMIT 8) business
         ORDER BY valid_from DESC, id DESC
-    """).format(COLUMNS, VISIBLE, COLUMNS, VISIBLE)
+    """).format(COLUMNS, visible, COLUMNS, visible)
     with connect() as db:
-        rows = db.execute(query, scope.params()).fetchall()
+        params = scope.params() | {"now": now or datetime.now(UTC)}
+        profile = db.execute(profile_query, params).fetchall()
+        rows = [] if profile_only else db.execute(query, params).fetchall()
     return Preload(
+        personal_profile=[as_item(row) for row in profile],
         user_preferences=[as_item(row) for row in rows if not row["business"]],
         active_business_context=[as_item(row) for row in rows if row["business"]],
     )
@@ -266,9 +313,13 @@ def receipt(
 
 def save(scope: Scope, request: NewItem) -> Saved:
     mid = request.memory_type in MID_TERM
-    start, end, default = validity(
-        request.content, request.reference_time or datetime.now(UTC), request.valid_days, mid
-    )
+    start = request.reference_time or datetime.now(UTC)
+    if request.memory_type == "personal_profile":
+        if request.valid_days or request.valid_to:
+            raise ValueError("个人档案持续有效，临时要求可保存在有期限的记忆中")
+        end, default = None, False
+    else:
+        start, end, default = validity(request.content, start, request.valid_days, mid)
     if request.source_type.startswith("implicit") and request.memory_type == "decision_trace":
         # The period in a retrospective describes the finding, not its expiry.
         start, end, default = request.reference_time or datetime.now(UTC), None, False
@@ -298,11 +349,13 @@ def save(scope: Scope, request: NewItem) -> Saved:
         "source": request.source_type,
         "confidence": request.confidence,
         "evidence": request.evidence_snippet,
+        "embedding": str(request.embedding) if request.embedding is not None else None,
         "key": key,
         "start": start,
         "end": end,
         "replaces": request.replaces_id,
         "implicit": implicit,
+        "profile": request.memory_type == "personal_profile",
         "topics": [tag for tag in request.entity_tags if tag.startswith("topic:")],
     }
     with connect() as db:
@@ -331,7 +384,7 @@ def save(scope: Scope, request: NewItem) -> Saved:
                     raise ItemConflict
                 previous = db.execute(
                     f"SELECT id, content_hash FROM memory_items WHERE {PERSONAL} "
-                    "AND superseded_by=%(id)s",
+                    "AND superseded_by=%(id)s AND (NOT %(profile)s OR memory_type=%(type)s)",
                     params,
                 ).fetchone()
                 if request.replaces_id and (not previous or previous["id"] != request.replaces_id):
@@ -381,7 +434,7 @@ def save(scope: Scope, request: NewItem) -> Saved:
         candidates = db.execute(
             f"""SELECT *, content_hash=memory_content_hash(%(content)s) AS identical
             FROM memory_items WHERE {PERSONAL} AND {ACTIVE} AND memory_type=%(type)s
-            AND (content_hash=memory_content_hash(%(content)s) OR id=%(replaces)s
+            AND (content_hash=memory_content_hash(%(content)s) OR id=%(replaces)s OR %(profile)s
                 OR (%(implicit)s AND memory_type='user_preference'
                     AND entity_tags ?| %(topics)s::text[]))
             ORDER BY identical DESC, updated_at DESC, id""",
@@ -392,9 +445,11 @@ def save(scope: Scope, request: NewItem) -> Saved:
             if not target or implicit:
                 raise ItemConflict
         else:
-            target = next((r for r in candidates if r["identical"]), None)
+            target = next((r for r in candidates if r["identical"] or params["profile"]), None)
         if implicit and any(r["source_type"] in ("explicit", "manual_ui") for r in candidates):
             return receipt(reason="authority_protected")
+        if params["profile"] and target and not target["identical"] and not request.replaces_id:
+            raise ItemConflict
         promotion = bool(
             target
             and target["identical"]
@@ -408,10 +463,10 @@ def save(scope: Scope, request: NewItem) -> Saved:
                 """INSERT INTO memory_items (
                     id,tenant_id,workspace_id,user_id,scope_level,memory_type,memory_tier,content,
                     entity_tags,source_run_id,source_type,confidence,evidence_snippet,
-                    idempotency_key,valid_from,valid_to,version)
+                    idempotency_key,valid_from,valid_to,version,embedding)
                 VALUES (%(id)s,%(tenant)s,%(workspace)s,%(user)s,'user',%(type)s,
                     %(tier)s,%(content)s,%(tags)s,%(run)s,%(source)s,%(confidence)s,
-                    %(evidence)s,%(key)s,%(start)s,%(end)s,%(version)s)
+                    %(evidence)s,%(key)s,%(start)s,%(end)s,%(version)s,%(embedding)s::vector)
                 RETURNING id,valid_to,version""",
                 params | {"version": target["version"] + 1 if target else 1},
             ).fetchone()
@@ -515,7 +570,20 @@ def update_item(scope: Scope, item_id: UUID, patch: EditItem):
         if not row or row["scope_level"] != "user" or row["status"] not in ("active", "expired"):
             raise KeyError
         kind = patch.memory_type or row["memory_type"]
+        if kind == "personal_profile" and (patch.valid_to or patch.reactivate):
+            raise ValueError("个人档案持续有效")
+        if (
+            kind == "personal_profile"
+            and db.execute(
+                f"SELECT 1 FROM memory_items WHERE {PERSONAL} AND {ACTIVE} "
+                "AND memory_type=%(kind)s AND id<>%(id)s",
+                scope.params() | {"kind": kind, "id": item_id},
+            ).fetchone()
+        ):
+            raise ValueError("个人档案已存在，请编辑当前档案")
         end = patch.valid_to if "valid_to" in patch.model_fields_set else row["valid_to"]
+        if kind == "personal_profile":
+            end = None
         now = datetime.now(UTC)
         if patch.reactivate and (not patch.valid_to or patch.valid_to <= now):
             raise ValueError("续期截止时间必须晚于现在")
@@ -526,8 +594,8 @@ def update_item(scope: Scope, item_id: UUID, patch: EditItem):
         updated = db.execute(
             """INSERT INTO memory_items (tenant_id,workspace_id,user_id,scope_level,
             content,memory_type,memory_tier,entity_tags,valid_from,valid_to,status,source_type,
-            confidence,source_run_id,version)
-            VALUES (%s,%s,%s,'user',%s,%s,%s,%s,%s,%s,%s,'manual_ui',1,%s,%s)
+            confidence,source_run_id,version,embedding,evidence_snippet)
+            VALUES (%s,%s,%s,'user',%s,%s,%s,%s,%s,%s,%s,'manual_ui',1,%s,%s,%s::vector,%s)
             RETURNING *""",
             (
                 scope.tenant_id,
@@ -542,6 +610,8 @@ def update_item(scope: Scope, item_id: UUID, patch: EditItem):
                 "active" if patch.reactivate else row["status"],
                 row["source_run_id"],
                 row["version"] + 1,
+                row["embedding"] if patch.content in (None, row["content"]) else None,
+                row["evidence_snippet"] if patch.content in (None, row["content"]) else None,
             ),
         ).fetchone()
         assert updated is not None
@@ -568,11 +638,18 @@ def forget(scope: Scope, item_id: UUID, *, undo: bool = False) -> Deleted:
             "updated_at=now() WHERE id=%s",
             (item_id,),
         )
+        if row["memory_type"] == "personal_profile" and not undo:
+            return Deleted(deleted_count=1, deleted_ids=[item_id])
         previous = db.execute(
             f"""UPDATE memory_items SET status='active', superseded_by=NULL,
             invalidated_at=NULL, updated_at=now() WHERE {PERSONAL} AND superseded_by=%(id)s
-            AND status='superseded' RETURNING id""",
-            scope.params() | {"id": item_id},
+            AND status='superseded' AND (NOT %(profile)s OR memory_type=%(kind)s) RETURNING id""",
+            scope.params()
+            | {
+                "id": item_id,
+                "kind": row["memory_type"],
+                "profile": row["memory_type"] == "personal_profile",
+            },
         ).fetchone()
     return Deleted(
         deleted_count=1, deleted_ids=[item_id], restored_id=previous["id"] if previous else None

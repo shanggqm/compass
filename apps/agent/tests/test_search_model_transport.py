@@ -55,8 +55,10 @@ class Frame:
 
 
 def assemble(monkeypatch):
+    from compass_agent.context_runtime.contracts import PreparedContext
+
     def prepare(_tx, ctx, binding, draft, *args, **kwargs):
-        return SimpleNamespace(
+        return PreparedContext(
             request=draft,
             receipt={"generation": binding["generation"], "task": ctx.task, "phase": ctx.phase},
         )

@@ -32,7 +32,12 @@ def build_profile(
         if snapshot is None:
             raise ModelError("catalog_token_limits_unavailable")
     profile = GenerationProfile(
-        limits=command.limits, defaults=command.defaults, catalog_snapshot=snapshot
+        limits=command.limits,
+        defaults=command.defaults,
+        catalog_snapshot=snapshot,
+        analysis_budget=command.analysis_budget
+        if "analysis_budget" in command.model_fields_set or previous is None
+        else previous.analysis_budget,
     )
     effective = profile.resolve_limits()
     default = command.defaults.max_tokens
@@ -62,6 +67,7 @@ def profile_view(row: Provider) -> GenerationProfileView | None:
             else "unknown"
         )
     return GenerationProfileView(
+        analysis_budget=profile.analysis_budget,
         limits=profile.limits,
         defaults=profile.defaults,
         catalog_snapshot=profile.catalog_snapshot,

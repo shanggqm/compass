@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "memory_save",
-    "description": "- 用户明确要求跨会话记住或变更个人偏好、别名、业务例外时调用。每条只保存一个独立事实。修订已知个人记忆时填写原记录的 replaces_id，沿用原偏好事项的 topic 标签，由服务保留旧版本以便撤销。",
+    "description": "- 用户在当前消息要求记住或更新信息时调用，包括口语化提出的公司或业务背景保存要求。询问为何未保存时只解释历史。个人基本信息、工作背景、与助手的关系、称谓和长期回答风格统一写入 personal_profile。将本次变化合入预载档案后一次提交完整正文，并传当前档案 ID 为 replaces_id。首次建立时省略 ID。其他业务偏好、例外或经验按事项保存。",
     "parameters": {
       "additionalProperties": false,
       "properties": {
@@ -16,6 +16,7 @@
           "description": "记忆类型，分开保存偏好与有期限的业务背景。",
           "enum": [
             "user_preference",
+            "personal_profile",
             "business_exception",
             "action_tracking",
             "decision_trace",
@@ -44,8 +45,8 @@
           "description": "关联主题或实体，使用 prefix:value 格式，至多八个。偏好使用 topic:具体偏好事项；修订时沿用。"
         },
         "replaces_id": {
-          "type": "string",
           "maxLength": 36,
+          "type": "string",
           "description": "明确替代一条已有记忆时，填写从个人记忆读取的原记录 UUID。"
         }
       },

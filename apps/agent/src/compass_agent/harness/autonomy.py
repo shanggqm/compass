@@ -118,7 +118,10 @@ class AutonomyBudget:
             if (profile.provider_id, profile.binding_version, profile.sdk_model, profile.api_base)
             == (spec.provider_id, spec.binding_version, spec.sdk_model, spec.api_base)
         ]
-        decision = value.kind == "decision" and spec.adapter == "systemone_decision"
+        decision = value.kind == "decision" and spec.adapter in {
+            "systemone_decision",
+            "openai_decision",
+        }
         output_limit = (
             matches[0].output_tokens if decision and matches else getattr(value, "max_tokens", 0)
         )

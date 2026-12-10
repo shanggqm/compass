@@ -4,6 +4,8 @@ Next.js App Router + React + TypeScript。UI 与 BFF 在一个 Node 服务中部
 
 ## 启动与账号
 
+启用受控分析时，平台管理员可在模型编辑器的「分析预算」中填写单次输入、输出 Token 上限和每百万 Token 的美元单价。模型与服务地址相同的部署预算可直接沿用；更换模型或地址时可在同一次保存中填写新预算。Chat 只展示预算配置可用的已启用模型，轮换 API Key 后新 Run 自动使用当前绑定版本。
+
 第 14 课在平台模型管理页增加“调用观测”、本实例导出状态与两模型只读对比；Trace 详情进入独立登录的本地 Langfuse。Provider 诊断收到响应头后可显示观测编号，分析 Chat 的观测编号可从 Run 响应头取得。平台 API 沿用管理员鉴权，浏览器 Trace Context 不进入内部链路。部署与数据边界见 [观测运行说明](../../deploy/observability/README.md)。
 
 从 Compass 根目录复制 `.env.example` 到 `.env`，安装依赖后执行：

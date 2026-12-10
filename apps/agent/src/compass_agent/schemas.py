@@ -176,13 +176,22 @@ class GenerationDefaults(StrictModel):
     top_p: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
 
 
+class AnalysisBudgetRates(StrictModel):
+    input_tokens: int = Field(ge=1, le=1_050_000)
+    output_tokens: int = Field(ge=1, le=32768)
+    input_microusd: int = Field(ge=0, le=100_000)
+    output_microusd: int = Field(ge=0, le=100_000)
+
+
 class GenerationProfileInput(StrictModel):
+    analysis_budget: AnalysisBudgetRates | None = None
     limits: ModelTokenLimits = Field(default_factory=ModelTokenLimits)
     defaults: GenerationDefaults = Field(default_factory=GenerationDefaults)
     import_catalog: bool = False
 
 
 class GenerationProfile(StrictModel):
+    analysis_budget: AnalysisBudgetRates | None = None
     model_config = ConfigDict(frozen=True)
 
     limits: ModelTokenLimits = Field(default_factory=ModelTokenLimits)
@@ -218,7 +227,7 @@ class CatalogItem(StrictModel):
     kind: Literal["llm", "decision", "unsupported"]
     adapter_supported: bool
     chat_supported: bool = False
-    source: Literal["litellm", "project_verified", "systemone"]
+    source: Literal["litellm", "project_verified", "systemone", "openai_decisions"]
     base_url: str | None = None
     capabilities: ModelCapabilities
     token_limits: CatalogTokenLimits | None = None

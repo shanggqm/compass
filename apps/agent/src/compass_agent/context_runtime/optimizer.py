@@ -23,6 +23,8 @@ class ContextOptimizer:
     def __init__(self, journal):
         self.journal = journal
         self.groups = None
+        self.memory_digest = None
+        self.original_memory_groups = None
         self.selection = None
         self.summary = None
         self.active = []
@@ -36,7 +38,42 @@ class ContextOptimizer:
             self.groups = await asyncio.to_thread(load_history, self.journal, trusted)
         return self.groups
 
+    async def refresh_memory(self, trusted, refresh):
+        from dataclasses import replace
+
+        from compass_agent.context_runtime.memory_observations import refresh_observations
+
+        groups = await self.history(trusted)
+        if self.original_memory_groups is None:
+            # Retain the accepted source batches. A temporary outage suppresses this
+            # frame's projection only; the next frame can reauthorize the original IDs.
+            self.original_memory_groups = groups
+        original = self.original_memory_groups
+        # Each group retains its own tool-call namespace. Reads across groups and the
+        # active turn share a bounded cache and compete within the same deadline.
+        *history, (active, active_hits) = await asyncio.gather(
+            *(refresh_observations(group.messages, refresh) for group in original),
+            refresh_observations(self.active, refresh),
+        )
+        refreshed = [
+            replace(group, messages=tuple(messages))
+            for group, (messages, _) in zip(original, history, strict=True)
+        ]
+        hits = [hit for _, group_hits in history for hit in group_hits]
+        self.memory_digest = sha256(canonical([*hits, *active_hits])).hexdigest()
+        changed = refreshed != groups or self.active != active
+        if changed:
+            self.active, self.groups = active, refreshed
+            self.summary = self.selection = None
+        return changed
+
     async def before_route(self, models, trusted, control, budget, question):
+        if (self.journal.context_binding or {}).get("memoryVersion") == 2:
+            from compass_agent.context_runtime.memory_observations import MemoryObservationRefresh
+            from compass_agent.memory.client import MemoryServiceClient
+
+            client = MemoryServiceClient.from_settings(self.journal.store.source_settings, trusted)
+            await self.refresh_memory(trusted, MemoryObservationRefresh(client))
         groups = await self.history(trusted)
         self.selection = await select_history(
             self.journal,
@@ -75,7 +112,19 @@ class ContextOptimizer:
                 saved.get("reason"),
             )
 
-    async def optimize(self, frame, models, trusted, control, budget, route, limits, draft):
+    async def optimize(
+        self,
+        frame,
+        models,
+        trusted,
+        control,
+        budget,
+        route,
+        limits,
+        draft,
+        *,
+        memory_extension_text=None,
+    ):
         groups = await self.history(trusted)
         question = self.journal.user_question
         # Validate the bounded options separately from the internal full history.
@@ -265,7 +314,28 @@ class ContextOptimizer:
                         raise
                     # A failed summary never publishes partial coverage or deletes input.
                     result, tail = with_history(retained), retained
-        if measured(result) > hard:
+
+        def over_capacity():
+            return measured(result) > hard or len(result.messages) > RUN_CONTEXT_MESSAGES
+
+        if (
+            self.journal.context_binding.get("memoryVersion") == 2
+            and over_capacity()
+            and (memory or memory_extension_text)
+        ):
+            # The optional preload and its suggestion must yield to the actual user
+            # turn and pending tool batch even if no historical turn can be compacted.
+            messages = list(result.messages)
+            index = memory_position(messages, frame["receipt"].get("memoryMessageDigest"))
+            if index is not None:
+                messages.pop(index)
+            if memory_extension_text:
+                content = messages[0].content or ""
+                messages[0] = messages[0].model_copy(
+                    update={"content": content.replace("\n\n" + memory_extension_text, "", 1)}
+                )
+            result = result.model_copy(update={"messages": messages})
+        if over_capacity():
             raise ContextLimit()
         validate_messages(result.messages)
         changed = result.messages != original_messages

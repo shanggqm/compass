@@ -12,6 +12,7 @@ from queue import Empty, Full, Queue
 from threading import Event, Thread
 from uuid import uuid4, uuid5
 
+from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,7 @@ from compass_agent.context_ops.entities import (
     ContextSecurityEvent,
     ContextSnapshot,
 )
+from compass_agent.context_ops.memory_trace import SearchSnapshot, SearchTrace
 from compass_agent.context_security.policy import derive_lineage
 from compass_agent.context_security.redactor import storage_value
 from compass_agent.runtime.entities import AgentMessage
@@ -156,6 +158,29 @@ class ContextOpsRecorder:
             self.dropped += 1
             security_fallback(payload.get("security_events", []), reason="queue_full")
 
+    def submit_memory_search(
+        self, execution, trace, *, degraded_reason, embedding_ms, search_ms, tool_ms
+    ):
+        try:
+            if self.closed.is_set():
+                raise Full
+            snapshot = SearchSnapshot(
+                execution.trusted,
+                execution.run_id,
+                execution.step_id,
+                execution.call_id,
+                SearchTrace.model_validate(trace),
+                degraded_reason,
+                embedding_ms,
+                search_ms,
+                tool_ms,
+            )
+            self.queue.put_nowait(snapshot)
+        except Full:
+            self.dropped += 1
+        except ValidationError:
+            self.errors += 1
+
     def _consume(self):
         while not self.closed.is_set() or not self.queue.empty():
             try:
@@ -163,13 +188,17 @@ class ContextOpsRecorder:
             except Empty:
                 continue
             try:
-                self.record(*args)
+                if isinstance(args, SearchSnapshot):
+                    args.persist(self.engine, self.settings)
+                else:
+                    self.record(*args)
             except Exception:
                 self.errors += 1
-                security_fallback(
-                    args[3]["contextOps"].get("security_events", []),
-                    reason="projection_unavailable",
-                )
+                if not isinstance(args, SearchSnapshot):
+                    security_fallback(
+                        args[3]["contextOps"].get("security_events", []),
+                        reason="projection_unavailable",
+                    )
             finally:
                 self.queue.task_done()
 
@@ -205,9 +234,24 @@ class ContextOpsRecorder:
             for source in receipt.get("sourceDeps", []):
                 if source not in refs:
                     refs.append(source)
-            scope = {"access_refs": [asdict(r) for r in lineage.access_scope], "source_refs": refs}
+            scope: dict = {
+                "access_refs": [asdict(r) for r in lineage.access_scope],
+                "source_refs": refs,
+            }
+            # Frozen candidates include budget-omitted items and projected tool history.
+            private_memory = "memoryPreload" in receipt or any(
+                item["kind"] == "memory" or "memory_xml" in (item["message"].get("content") or "")
+                for item in frozen["candidates"]
+            )
+            if private_memory:
+                scope["actor_id"] = str(context.actor_user_id)
             snapshot = {
                 **frozen,
+                **(
+                    {"memoryPreload": receipt["memoryPreload"]}
+                    if "memoryPreload" in receipt
+                    else {}
+                ),
                 "toolAssembly": receipt.get("toolAssembly"),
                 "skillAssembly": receipt.get("skillAssembly"),
                 "policy_digest": receipt.get("policyDigest", ""),
@@ -230,7 +274,7 @@ class ContextOpsRecorder:
                     min_trust_level=lineage.min_trust_level,
                     access_scope_json=scope,
                     data_classification="restricted"
-                    if refs or lineage.access_scope
+                    if private_memory or refs or lineage.access_scope
                     else lineage.data_classification,
                     ciphertext=ciphertext,
                     created_at=now,

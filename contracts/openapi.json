@@ -140,6 +140,43 @@
         "title": "AgentResponse",
         "type": "object"
       },
+      "AnalysisBudgetRates": {
+        "additionalProperties": false,
+        "properties": {
+          "input_microusd": {
+            "maximum": 100000,
+            "minimum": 0,
+            "title": "Input Microusd",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "maximum": 1050000,
+            "minimum": 1,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_microusd": {
+            "maximum": 100000,
+            "minimum": 0,
+            "title": "Output Microusd",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "maximum": 32768,
+            "minimum": 1,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "input_microusd",
+          "output_microusd"
+        ],
+        "title": "AnalysisBudgetRates",
+        "type": "object"
+      },
       "AnalysisCancelAccepted": {
         "additionalProperties": false,
         "properties": {
@@ -1398,7 +1435,8 @@
             "enum": [
               "litellm",
               "project_verified",
-              "systemone"
+              "systemone",
+              "openai_decisions"
             ],
             "title": "Source",
             "type": "string"
@@ -6517,6 +6555,17 @@
       "GenerationProfile": {
         "additionalProperties": false,
         "properties": {
+          "analysis_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisBudgetRates"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "catalog_snapshot": {
             "anyOf": [
               {
@@ -6541,6 +6590,17 @@
       "GenerationProfileInput": {
         "additionalProperties": false,
         "properties": {
+          "analysis_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisBudgetRates"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "defaults": {
             "$ref": "#/components/schemas/GenerationDefaults"
           },
@@ -6559,6 +6619,17 @@
       "GenerationProfileView": {
         "additionalProperties": false,
         "properties": {
+          "analysis_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisBudgetRates"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "catalog_snapshot": {
             "anyOf": [
               {

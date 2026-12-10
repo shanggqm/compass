@@ -8,7 +8,8 @@ from compass_agent.models.errors import ModelError
 from compass_agent.prompt_assets import prompt_text
 from compass_agent.schemas import Intent, RoutingFeatures
 
-CATALOG_VERSION = "2c16fee116a7536b"
+CATALOG_VERSION = "5f54e196d84c4b31"
+PRE_PLATFORM_HELP_VERSION = "2c16fee116a7536b"
 
 
 @lru_cache
@@ -48,6 +49,11 @@ def descriptions():
         + ("\n识别示例：\n" + "\n".join(row["examples"]) if row.get("examples") else "")
         for key, row in document["scenes"].items()
     }
+
+
+def published_catalog_version():
+    # Runs accepted before platform help was published keep their routing receipt.
+    return CATALOG_VERSION if "SC-41" in descriptions() else PRE_PLATFORM_HELP_VERSION
 
 
 def semantic_context_args(question: str, scene_id: str | None = None):

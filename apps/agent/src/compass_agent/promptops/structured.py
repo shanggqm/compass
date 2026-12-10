@@ -290,7 +290,7 @@ def enrich_definition(definition):
             return definition
         validate_tool(path, document, expected=expected, historical=True)
     else:
-        validate_tool(path, document)
+        validate_tool(path, document, expected=expected)
     value = {key: child for key, child in document.items() if key != "examples"}
     value = copy.deepcopy(value)
     value["function"]["description"] = model_description(document)

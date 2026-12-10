@@ -107,7 +107,7 @@ export async function handleContextOps(
     uuid.parse(suffix.split("/")[1]);
     z.strictObject({}).parse(params);
     schema = "ContextRunFlow";
-  } else if (request.method === "GET" && /^snapshots\/csnp_[0-9a-f]{32}$/.test(suffix)) {
+  } else if (request.method === "GET" && /^snapshots\/(?:csnp|msnp)_[0-9a-f]{32}$/.test(suffix)) {
     z.strictObject({}).parse(params);
     schema = "ContextSnapshotView";
   } else if (request.method === "POST" && suffix === "badcases") {

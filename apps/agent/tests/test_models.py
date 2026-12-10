@@ -569,3 +569,50 @@ def test_platform_schema_calls_read_the_published_protocol(system, monkeypatch):
             assert any(marker in message["content"] for message in sent["messages"])
     finally:
         app.dependency_overrides.pop(get_model_service, None)
+
+
+def test_analysis_budget_rebinds_keys_and_requires_matching_deployment(system):
+    from compass_agent.models.budgets import bound_profiles
+    from compass_agent.settings import AutonomyModelProfile
+
+    repo, _, _ = system
+    _, saved = create(repo)
+    pid = saved.provider_id
+    rates = dict(input_tokens=4096, output_tokens=2048, input_microusd=2, output_microusd=5)
+    profile = AutonomyModelProfile.model_validate(
+        {
+            "provider_id": pid,
+            "sdk_model": "deepseek/deepseek-v4-pro",
+            "api_base": "https://api.deepseek.com",
+            "binding_version": 1,
+            **rates,
+        }
+    )
+    repo.budget_profiles = [profile]
+
+    def patch(version, **values):
+        command = ProviderPatch.model_validate(
+            {"operation_id": uuid4(), "expected_version": version, **values}
+        )
+        return repo.save(command, MANAGE, pid)
+
+    def snapshot():
+        with Session(repo.engine) as tx:
+            return bound_profiles(tx, repo.budget_profiles)
+
+    frozen = snapshot()
+    patch(1, api_key="rotated-test-key")
+    assert frozen[0]["binding_version"] == 1 and snapshot()[0]["binding_version"] == 2
+    assert repo.available().items[0].id == pid
+    with pytest.raises(ModelError, match="analysis_budget_required"):
+        patch(2, base_url="https://api.deepseek.com/v2")
+    repo.budget_profiles = [profile, profile]
+    assert repo.available().items == [] and snapshot() == []
+    patch(2, base_url="https://api.deepseek.com/v2", generation_profile={"analysis_budget": rates})
+    assert snapshot()[0]["api_base"] == "https://api.deepseek.com/v2"
+    assert snapshot()[0]["binding_version"] == 3
+    with pytest.raises(ModelError, match="generation_profile_review_required"):
+        patch(3, api_model="different")
+    patch(3, api_key="another-test-key")
+    assert snapshot()[0]["binding_version"] == 4
+    assert snapshot()[0]["output_microusd"] == 5

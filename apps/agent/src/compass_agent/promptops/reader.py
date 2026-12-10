@@ -137,6 +137,10 @@ class PromptReader:
 
                 document = parse(factory_text(path))
                 if path == "support/routing/scenes.json":
+                    bound = {MEMBERS[p]["keys"][1] for p in legacy_tools[path]}
+                    document["scenes"] = {
+                        key: row for key, row in document["scenes"].items() if key in bound
+                    }
                     for scene in document["scenes"].values():
                         scene.pop("sop", None)
                 for member in legacy_tools[path]:

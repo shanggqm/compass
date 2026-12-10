@@ -93,12 +93,14 @@ def validate_input(
     limits: OutputLimits | None = None,
 ):
     limits = limits or OutputLimits()
-    expected = "litellm_chat" if binding.kind == "llm" else "systemone_decision"
-    if binding.kind not in {"llm", "decision"} or binding.adapter != expected:
+    allowed_adapters = (
+        {"litellm_chat"} if binding.kind == "llm" else {"systemone_decision", "openai_decision"}
+    )
+    if binding.kind not in {"llm", "decision"} or binding.adapter not in allowed_adapters:
         raise RuntimeFailure("capability_not_supported")
-    if expected == "litellm_chat" and binding.sdk_model != binding.vendor + "/" + binding.api_model:
+    if binding.kind == "llm" and binding.sdk_model != binding.vendor + "/" + binding.api_model:
         raise RuntimeFailure("capability_not_supported")
-    if expected == "systemone_decision" and (
+    if binding.kind == "decision" and (
         not binding.api_model.strip() or binding.sdk_model is not None
     ):
         raise RuntimeFailure("capability_not_supported")

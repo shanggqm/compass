@@ -14,7 +14,7 @@ from compass_agent.tools.registry import TOOL_DECLARATION_BYTES_LIMIT
 
 USER_SELECTED_EXTENSION_LIMIT = 12
 L1_LIGHT_SCENES = frozenset({"SC-01", "SC-08", "SC-16", "SC-21", "SC-33", "SC-37", "SC-39"})
-DIRECT_STREAM_SCENES = frozenset({"SC-33", "SC-37", "SC-39"})
+DIRECT_STREAM_SCENES = frozenset({"SC-33", "SC-37", "SC-39", "SC-41"})
 MULTI_TURN_READ_SCENES = frozenset({"SC-34"})
 AUTOMATION_SCENES = frozenset({"SC-29", "SC-30"})
 ADMIN_CONFIG_SCENES = frozenset({"SC-36", "SC-38"})

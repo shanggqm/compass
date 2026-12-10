@@ -47,6 +47,7 @@ def test_production_registry_contains_only_shipped_tools():
         "run_skill_script",
         "memory_save",
         "memory_search",
+        "memory_get",
         "memory_forget",
     }
     assert {tool.name for tool in TOOLS if tool.category == "business"} == BUSINESS_TOOLS
@@ -143,5 +144,6 @@ def test_production_wheel_excludes_showcases(tmp_path):
         "run_skill_script",
         "memory_save",
         "memory_search",
+        "memory_get",
         "memory_forget",
     }

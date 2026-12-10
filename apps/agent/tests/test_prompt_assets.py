@@ -12,7 +12,7 @@ from compass_agent.promptops.layout import LEGACY_POLICY_DIGESTS, MEMBERS, dumps
 from compass_agent.promptops.reader import PromptReader
 from compass_agent.promptops.structured import schema_structure
 from compass_agent.promptops.sync import synchronize
-from compass_agent.routing.dictionary import descriptions
+from compass_agent.routing.dictionary import descriptions, published_catalog_version
 from compass_agent.tools.catalog import definitions
 from compass_agent.tools.catalog_contracts import CatalogContext
 from sqlalchemy import func, select
@@ -136,7 +136,7 @@ def test_scene_catalog_publishes_descriptions_and_examples_as_one_asset(system):
         assert "昨天的销售额是多少" in descriptions()["SC-01"]
         assert "新版工作方法" not in descriptions()["SC-01"]
         assert "新版工作方法" in reader(tx, released["generation"])(path)
-        assert len(descriptions()) == 40
+        assert len(descriptions()) == 41
         member = PromptReader.load_exact(
             tx, released["generation"], ["support/routing/scenes/sc-01.md"]
         )[0]
@@ -191,6 +191,11 @@ def test_upgrade_retains_legacy_publications_online_edits_pending_drafts_and_is_
         assert result["drafts"] == ["support/starters/analysis.json"]
         preserved = tx.get(PromptGeneration, published["generation"])
         assert preserved is not None and preserved.manifest == manifest
+        scenes_path = "support/routing/scenes.json"
+        old_scenes = PromptReader.load_exact(tx, first["generation"], [scenes_path])[0].body
+        with use_prompts({scenes_path: old_scenes}):
+            assert "SC-41" not in descriptions()
+            assert published_catalog_version() == "2c16fee116a7536b"
         assert (
             PromptReader.load_exact(tx, first["generation"], [tool])[0].body == legacy_assets[tool]
         )

@@ -33,7 +33,7 @@ from compass_agent.schemas import (
 
 type ModelKind = Literal["llm", "decision"]
 
-type AdapterKind = Literal["litellm_chat", "systemone_decision"]
+type AdapterKind = Literal["litellm_chat", "systemone_decision", "openai_decision"]
 
 type TerminalStatus = Literal["completed", "failed", "canceled", "incomplete"]
 

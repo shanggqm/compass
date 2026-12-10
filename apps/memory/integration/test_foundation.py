@@ -1,68 +1,20 @@
 """Real PostgreSQL 17 verification in a fresh, uniquely named local test database."""
 
 import os
-import re
 import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 import psycopg
 import pytest
 from compass_memory import items
-from compass_memory.database import FOUNDATION, REVISION
+from compass_memory.database import EVOLUTION, FOUNDATION, REVISION
 from compass_memory.main import INTERNAL, app
 from fastapi.testclient import TestClient
-from psycopg import sql
 
-APP = Path(__file__).resolve().parents[1]
-
-
-def cli(*args, success=True):
-    result = subprocess.run(
-        [sys.executable, str(APP / "scripts/database.py"), *args], text=True, capture_output=True
-    )
-    assert (result.returncode == 0) is success, result.stdout + result.stderr
-    return result.stdout.strip()
-
-
-def dsn(name):
-    return os.environ[name].replace("postgresql+psycopg://", "postgresql://", 1)
-
-
-@pytest.fixture
-def owned_database(monkeypatch):
-    suffix = uuid4().hex[:10]
-    for source, target in (
-        ("MEMORY_TEST_ADMIN_URL", "MEMORY_PROVISION_DATABASE_URL"),
-        ("MEMORY_TEST_MIGRATION_DATABASE_URL", "MEMORY_MIGRATION_DATABASE_URL"),
-        ("MEMORY_TEST_DATABASE_URL", "MEMORY_DATABASE_URL"),
-    ):
-        if source not in os.environ:
-            pytest.fail(f"Set {source} for the PostgreSQL 17 integration suite")
-        url = urlsplit(dsn(source))
-        if source != "MEMORY_TEST_ADMIN_URL":
-            assert re.fullmatch(r"/compass_memory_test_[a-z0-9_]{1,30}", url.path)
-            url = url._replace(path=url.path + "_" + suffix)
-        monkeypatch.setenv(target, url.geturl())
-    monkeypatch.setenv("COMPASS_MEMORY_INTERNAL_TOKEN", "integration-test")
-    name = urlsplit(dsn("MEMORY_DATABASE_URL")).path[1:]
-    with psycopg.connect(dsn("MEMORY_PROVISION_DATABASE_URL"), autocommit=True) as admin:
-        assert admin.info.server_version // 10000 == 17
-        assert not admin.execute("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).fetchone()
-        try:
-            assert cli("provision") == "provisioned"
-            yield
-        finally:
-            registered = admin.execute(
-                "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=%s",
-                (name,),
-            ).fetchone()
-            if registered == ("compass:memory/main",):
-                admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+from .db_support import cli, dsn, isolated_database
 
 
 def schema_snapshot():
@@ -90,7 +42,7 @@ def test_migrations_sql_replay_recovery_and_runtime_grants(owned_database):
     assert cli("migrate") == "already_applied"
     assert client.get("/readyz").json()["stage"] == "foundation"
     snapshot = schema_snapshot()
-    assert snapshot[3] == [("vector(1536)",)]
+    assert snapshot[3] == [("vector(1024)",)]
     assert snapshot[4] == [(REVISION,)]
     with psycopg.connect(dsn("MEMORY_DATABASE_URL"), autocommit=True) as db:
         for query in (
@@ -189,7 +141,11 @@ def test_real_crud_scope_time_and_multilevel_search(owned_database, monkeypatch)
     assert not load(peer)["user_preferences"]
     assert not load(peer)["active_business_context"]
     for unauthorized in other_scopes:
-        assert load(unauthorized) == {"user_preferences": [], "active_business_context": []}
+        assert load(unauthorized) == {
+            "personal_profile": [],
+            "user_preferences": [],
+            "active_business_context": [],
+        }
         assert search(shared["content"], unauthorized)["items"] == []
         assert (
             client.delete(
@@ -216,7 +172,7 @@ def test_real_crud_scope_time_and_multilevel_search(owned_database, monkeypatch)
     assert search("仓储", memory_type="business_exception")["items"] == []
     assert forget(first["memory_id"]) == 1 and forget(first["memory_id"]) == 0
     assert write(private).status_code == 409
-    assert load() == {"user_preferences": [], "active_business_context": []}
+    assert load() == {"personal_profile": [], "user_preferences": [], "active_business_context": []}
     # Historical shared rows written by the foundation remain readable. Their owner alone
     # can forget them. New personal records are always isolated before search ranking.
     with psycopg.connect(dsn("MEMORY_MIGRATION_DATABASE_URL")) as db:
@@ -229,7 +185,9 @@ def test_real_crud_scope_time_and_multilevel_search(owned_database, monkeypatch)
     assert forget(str(shared_id)) == 1
 
 
-def test_backup_downgrade_restore_and_missing_extension(owned_database):
+def test_backup_downgrade_restore_and_missing_extension(owned_database, monkeypatch):
+    import json
+
     cli("migrate")
     url = urlsplit(dsn("MEMORY_MIGRATION_DATABASE_URL"))
     pg_env = os.environ | {
@@ -253,6 +211,7 @@ def test_backup_downgrade_restore_and_missing_extension(owned_database):
             memory_type="user_preference",
             entity_tags=["topic:复盘"],
             replaces_id=old.memory_id,
+            embedding=[0.75] * 1024,
         ),
     )
     assert new.superseded_id == old.memory_id
@@ -279,22 +238,34 @@ def test_backup_downgrade_restore_and_missing_extension(owned_database):
         env=pg_env,
         check=True,
     ).stdout
+
+    def restore(target):
+        subprocess.run(
+            [
+                *pg_command,
+                "pg_restore",
+                "--exit-on-error",
+                "--data-only",
+                "--no-owner",
+                "-d",
+                target,
+            ],
+            input=backup,
+            env=pg_env,
+            check=True,
+        )
+
+    cli("downgrade", "--to", EVOLUTION, success=False)
+    with monkeypatch.context() as patch, isolated_database(patch):
+        cli("migrate")
+        restore(urlsplit(dsn("MEMORY_DATABASE_URL")).path[1:])
+        verified = json.loads(cli("vector-digest"))
+        assert verified["count"] == 1
+    cli("clear-derived-vectors", "--backup-count", "1", "--backup-sha256", verified["sha256"])
     assert cli("downgrade", "--to", "0000") == "downgraded"
     assert cli("migrate") == "applied"
-    subprocess.run(
-        [
-            *pg_command,
-            "pg_restore",
-            "--exit-on-error",
-            "--data-only",
-            "--no-owner",
-            "-d",
-            pg_env["PGDATABASE"],
-        ],
-        input=backup,
-        env=pg_env,
-        check=True,
-    )
+    restore(pg_env["PGDATABASE"])
+    assert json.loads(cli("vector-digest")) == verified
     with psycopg.connect(dsn("MEMORY_DATABASE_URL")) as db:
         assert db.execute(
             "SELECT id,content,version,status,superseded_by FROM memory_items ORDER BY version"
@@ -329,7 +300,7 @@ def test_foundation_upgrade_and_one_revision_recovery(owned_database, mode):
         from hashlib import sha256
 
         assert row == (1, "explicit", 1, sha256(b"net margin").hexdigest()[:32])
-    cli("downgrade")
+    cli("downgrade", "--to", FOUNDATION)
     with psycopg.connect(dsn("MEMORY_DATABASE_URL")) as db:
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (FOUNDATION,)
         assert db.execute("SELECT id FROM memory_items").fetchone() == (old,)
@@ -462,3 +433,74 @@ def test_independent_facts_and_cursor_tags(owned_database):
                 ),
             )
             assert pref.operation == "ADD" and pref.version == 1
+
+
+@pytest.mark.parametrize("mode", ["migrate", "apply-sql"])
+def test_dimension_change_preserves_rows_refuses_uncleared_vectors(owned_database, mode):
+    import json
+
+    cli(mode, "--to", EVOLUTION)
+    with psycopg.connect(dsn("MEMORY_MIGRATION_DATABASE_URL")) as db:
+        key = db.execute(
+            """INSERT INTO memory_items(tenant_id,workspace_id,user_id,scope_level,memory_type,
+            memory_tier,content,embedding) VALUES ('t','w','u','user','entity_alias','long_term',
+            'older word',%s::vector) RETURNING id""",
+            (str([1] * 1536),),
+        ).fetchone()[0]
+    cli(mode, success=False)
+    with psycopg.connect(dsn("MEMORY_MIGRATION_DATABASE_URL")) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (EVOLUTION,)
+    checksum = json.loads(cli("vector-digest"))
+    assert checksum["count"] == 1
+    cli(
+        "clear-derived-vectors",
+        "--backup-count",
+        "0",
+        "--backup-sha256",
+        checksum["sha256"],
+        success=False,
+    )
+    assert json.loads(cli("vector-digest")) == checksum
+    cli("clear-derived-vectors", "--backup-count", "1", "--backup-sha256", checksum["sha256"])
+    cli(mode, "--from", EVOLUTION, "--to", REVISION)
+    assert cli(mode) == "already_applied"
+    cli("downgrade", "--to", EVOLUTION)
+    with psycopg.connect(dsn("MEMORY_MIGRATION_DATABASE_URL")) as db:
+        assert db.execute("SELECT id,content,embedding FROM memory_items").fetchone() == (
+            key,
+            "older word",
+            None,
+        )
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (EVOLUTION,)
+
+
+def test_profile_document_merges_legacy_slots_and_rejects_stale_updates(owned_database):
+    from compass_memory.database import PROFILE_FIELDS
+
+    cli("migrate", "--to", PROFILE_FIELDS)
+    with psycopg.connect(dsn("MEMORY_DATABASE_URL")) as db:
+        for kind, value in [
+            ("user_name", "River"),
+            ("assistant_name", "青"),
+            ("user_address", "店长"),
+        ]:
+            db.execute(
+                """INSERT INTO memory_items (tenant_id,workspace_id,user_id,scope_level,
+                memory_tier,memory_type,content) VALUES ('t','w','u','user','long_term',%s,%s)""",
+                (kind, value),
+            )
+    cli("migrate")
+    owner = items.Scope("t", "w", "u")
+    (original,) = items.preload(owner, profile_only=True).personal_profile
+    assert all(value in original.content for value in ["River", "青", "店长"])
+    content = original.content + "负责门店运营，喜欢简短的回答。"
+    edit = items.NewItem(memory_type="personal_profile", content=content, replaces_id=original.id)
+    current = items.save(owner, edit)
+    for prior in (None, original.id):
+        with pytest.raises(items.ItemConflict):
+            items.save(owner, edit.model_copy(update={"replaces_id": prior, "content": "过时稿件"}))
+    assert [i.content for i in items.preload(owner).personal_profile] == [content]
+    assert not items.preload(items.Scope("t", "w", "other")).personal_profile
+    assert current.memory_id
+    items.forget(owner, current.memory_id)
+    assert not items.preload(owner).personal_profile

@@ -135,7 +135,7 @@ Agent 在受理时固定工作区的发布清单。正式查询通过 Registry �
 
 历史达到 8 个完整轮或请求达到有效输入容量的 70% 时先用 JEV 选择旧轮，最近 3 轮受保护。JEV 不可用或完整共享背景超窗时保留未判断轮；仍有容量压力则剪枝、摘要并按预算回填最近完整轮。系统提示词和内置材料沿原装配逻辑保留。
 
-JEV 复用平台启用的 decision Provider；可通过 `COMPASS_ROUTING_JEV_PROVIDER_ID` 显式指定。需在 `COMPASS_AUTONOMY_MODEL_PROFILES` 中登记对应 Provider、绑定版本、输入输出预算及费率；decision 的 `sdk_model` 可为 null。预算缺失只跳过可选选择调用。选择与摘要按原 Journal 结算、取消及恢复。
+JEV 复用平台启用的 decision Provider；可通过 `COMPASS_ROUTING_JEV_PROVIDER_ID` 显式指定。在 `COMPASS_AUTONOMY_MODEL_PROFILES` 中登记 Provider、服务地址、模型、输入输出预算及费率。生成模型按 `sdk_model` 匹配，决策模型可配置 `sdk_model: null` 和实际 `api_model`；仅含旧绑定版本的决策档案继续按版本校验。新 Run 自动记录当次匹配的绑定版本。平台模型编辑器的「分析预算」可随生成模型保存单次 Token 上限和每百万 Token 美元单价，优先用于该部署。更换型号或地址后需确认对应预算，轮换密钥自动沿用。预算缺失只跳过可选选择调用。选择与摘要按原 Journal 结算、取消及恢复。
 
 `COMPASS_CONTEXT_RESULTS_ROOT` 应设置为所有 Agent Worker 可访问的同一绝对路径；目录权限 0700、文件 0600，禁止映射为公开静态目录。原件引用随会话删除清理，跨 Run 回读重新检查身份、会话重置点及来源权限。关闭优化只影响新 Run；旧 Run 继续按受理时的版本恢复。本课新增 0 张表，修改 0 张表。
 
@@ -184,7 +184,7 @@ Context spans 使用 `compass.context.retrieve` / `compass.context.guardrail` / 
 
 工具按常驻、手选和场景三通道确定性装配。授权注册池最多 128 项，单步最多 32 项 / 64 KiB；手选工作流与 MCP 的实际工具总数最多 12。未选择的 MCP 连接不探测。工作入口与交付阶段决定持久冻结，恢复保留工具顺序；旧协议继续使用原冻结声明。详见[工具说明](src/compass_agent/tools/README.md)。
 
-`final_answer(mode, artifactFormat?)` 打开独立的 plain / evidence Answer Prompt，先复核来源再流式输出，结束后再次复核并保存正文、双格式引用与 Markdown / CSV / Dashboard 附件。回答 Prompt 使用至多 128 项排序来源的有界预览，完整记录保留在私有存储。混批中的完成调用返回延期回执，工作工具正常执行；流式答案接受后直接结束。`SC-33/37/39` 在无扩展选择和活动目标时直接进入回答。
+`final_answer(mode, artifactFormat?)` 打开独立的 plain / evidence Answer Prompt，先复核来源再流式输出，结束后再次复核并保存正文、双格式引用与 Markdown / CSV / Dashboard 附件。回答 Prompt 使用至多 128 项排序来源的有界预览，完整记录保留在私有存储。混批中的完成调用返回延期回执，工作工具正常执行；流式答案接受后直接结束。`SC-33/37/39/41` 在没有扩展选择、必需工具和活动目标时直接进入回答。直接回答沿用本轮的历史选择、预算压缩和来源权限校验，生成正文时可引用同一会话的早先问答。经过工作阶段后，正文沿用已经装配的消息和本轮工具回执。
 
 协议 3 的文本回调只写入受 32 KiB 正文上限约束的内存缓冲；首批立即提交，后续按 100 毫秒合并，由单个串行任务将加密正文和 Outbox 引用同事务保存。发布复用执行租约校验、发布租约及 Redis 原子索引，SSE 在投影提交并复核读取权限后还原 `message.delta`。运行结束先收束缓冲，再按最新已提交消息版本保存最终回答；普通发布失败由既有发布扫描补发，已接受的模型结果保持完成。取消或进程退出保留已提交片段，未确认的模型调用沿用人工恢复流程。旧回答协议继续使用原有交付路径。
 
@@ -210,7 +210,7 @@ Agent/main 0021 后，生产入口 `tools/sandbox/shared.py` 按 tenant/workspac
 
 ## 第 32 课跨会话记忆
 
-Agent 从本库的会话消息构建近期提问窗口，通过 `MEMORY_API_URL` 和 `COMPASS_MEMORY_INTERNAL_TOKEN` 访问[独立 Memory 服务](../memory/README.md)。用户可在普通 Chat 显式保存偏好、记录带有效期的业务例外或要求遗忘。新增记忆保存在当前租户、工作区和用户的个人范围内。按关键词遗忘时仅匹配当前用户创建的生效记忆，多项同词需先明确目标。新会话会预加载生效中的偏好和例外；分析场景还可调用 `memory_search`。记忆依赖超时后，分析使用其余可用上下文继续。
+Agent 从本库的会话消息构建近期提问窗口，通过 `MEMORY_API_URL` 和 `COMPASS_MEMORY_INTERNAL_TOKEN` 访问[独立 Memory 服务](../memory/README.md)。用户可在普通 Chat 显式保存偏好、记录带有效期的业务例外或要求遗忘。新增记忆保存在当前租户、工作区和用户的个人范围内。按关键词遗忘时仅匹配当前用户创建的生效记忆，多项同词需先明确目标。经营问答按需预加载偏好、有效业务例外与目标及近期关注，三个区块合计最多 2000 Tokens。查询历史决策、经验或别名时使用 `memory_search`，取得 ID 后可用 `memory_get` 查看证据摘录和可见的一跳版本。记忆依赖超时后，分析使用其余可用上下文继续。
 
 新安装在 PromptOps 导入随包资产并整体发布。已有发布库升级时，先备份 Agent 库并停止该库的 Agent 副本与 Scheduler，待执行租约释放，从根目录运行以下命令。第一条预览，第二条备份提示词、同步新声明并允许服务按新版策略注册。已有在线修改如发生冲突，先在 PromptOps 合并对应资产。
 
@@ -219,7 +219,11 @@ uv run --env-file .env --locked python -m compass_agent.promptops.sync
 uv run --env-file .env --locked python -m compass_agent.promptops.sync --apply --reset-runtime-policy
 ```
 
-启动后打开新会话。新 Run 固定当前发布中的 `shared/fragments/memory-policy.md` 和三个 `tools/memory_*.json`；旧 Run 继续使用自己的发布快照。
+启动后打开新会话。先升级 Memory 至 0003，再发布 Memory Policy、关联延展片段和四份记忆工具声明。新 Run 固定该代次，进行中的 Run 沿用原代次。
+
+`COMPASS_MEMORY_ENABLED=false` 可关闭新 Run 的记忆供给。`COMPASS_MEMORY_PROACTIVE_EXTENSION_ENABLED=false` 可单独关闭回答末尾延展。查询向量使用现有 Embedding Provider，默认总期限由 `COMPASS_MEMORY_EMBED_SEARCH_TIMEOUT_MS=250` 指定。Provider 不可用时使用词法与标签召回，服务端候选、排名和耗时存入受限 ContextOps 快照。
+
+在现有 ContextOps 的 Run 明细中，模型快照的 `memoryPreload` 记录实际送达的区块、条目和预算。记忆检索快照记录各通道的候选与最终选择。两类快照通过 Web 的 `/api/web/v1/contextops/snapshots/{ref}` 读取，含个人记忆的快照按原运行人和当前授权复核。普通 Chat 的对照验收入口在 [memory_eval](tests/memory_eval/)。
 
 ## 第 33 课可信记忆写入与演化
 
@@ -228,3 +232,5 @@ uv run --env-file .env --locked python -m compass_agent.promptops.sync --apply -
 `COMPASS_MEMORY_ASYNC_EXTRACT_ENABLED` 控制服务级启停，`COMPASS_MEMORY_EXTRACT_MIN_CONFIDENCE` 缺省 0.85，`COMPASS_MEMORY_EXTRACT_MAX_ITEMS` 缺省 2。个人开关由 Memory 保存。终态事务同时登记后台任务及来源回执 ID，后台消费者按 90 秒租约领取，在使用历史查询结果前重验权限。进程停止后其他实例可以补领，每个 Run 共尝试至多三次。升级已有 PromptOps 发布库时沿用上一节的预览与同步步骤，新发布包括提炼提示词、记忆工具说明及分析首页四道第 33 课题卡。
 
 后两张题卡分别需要华东分渠道的收入、退款、成本，以及所有获准区域的同口径明细。验收使用单独授权的零售教学只读财务连接。验收用 Pro 做财务分析，Flash 提炼归因，两张财务题卡的数据取自[教学财务渠道月报](../../examples/showcases/lesson-33-memory-write-pipeline/README.md)。成本权限不足时，保留缺失说明；可在具备相应权限的教学工作区重跑。
+
+普通 Chat 默认读取一份个人档案。用户的背景、基本信息、与助手的关系、称谓和长期回答风格都写在这份档案中。用户补充、纠正或移除某项信息时，助手保留其余内容，用 `memory_save` 提交合并后的正文并引用当前版本。产品帮助和澄清只加载档案，业务问答按路由追加其他记忆。

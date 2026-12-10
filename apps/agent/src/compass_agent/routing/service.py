@@ -14,7 +14,7 @@ from compass_agent.models import RoutingGrant
 from compass_agent.models.errors import ModelError
 from compass_agent.models.service import ModelInvocationCanceled
 from compass_agent.routing.config import POLICY
-from compass_agent.routing.dictionary import catalog, features_for
+from compass_agent.routing.dictionary import features_for, published_catalog_version
 from compass_agent.routing.intent import (
     Delivery,
     DeliveryPrediction,
@@ -329,7 +329,7 @@ class RoutingService:
                 provider_id=provider_id,
                 model=view.api_model,
                 reason=reason,
-                dictionary_version=catalog()[0],
+                dictionary_version=published_catalog_version(),
                 routing_version=POLICY.version,
             )
             if route_observation:
@@ -341,7 +341,7 @@ class RoutingService:
                     reason=reason,
                     provider_id=str(provider_id),
                     model=view.api_model,
-                    dictionary_version=catalog()[0],
+                    dictionary_version=routing.dictionary_version,
                     routing_version=POLICY.version,
                 )
         if emit:

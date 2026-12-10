@@ -8,7 +8,7 @@ from compass_agent.models.errors import ModelError
 from compass_agent.runtime.private_state import digest
 from compass_agent.scheduler.entities import RuntimeControl
 
-REVISION = "0024"
+REVISION = "0025"
 MODE_LOCK = 985002
 LEGACY_OWNER_LOCK = 985001
 
@@ -26,13 +26,16 @@ def require_internal_mode(tx):
     return row
 
 
-def budget_snapshot(settings):
+def budget_snapshot(settings, tx=None):
+    from compass_agent.models.budgets import bound_profiles
+
+    profiles = settings.compass_autonomy_model_profiles
     return {
         "version": 1,
         "controlled": settings.compass_controlled_autonomy_enabled,
-        "profiles": [
-            item.model_dump(mode="json") for item in settings.compass_autonomy_model_profiles
-        ],
+        "profiles": bound_profiles(tx, profiles)
+        if tx is not None and settings.compass_controlled_autonomy_enabled
+        else [item.model_dump(mode="json") for item in profiles],
         "tokens": settings.compass_autonomy_token_budget,
         "costMicrousd": settings.compass_autonomy_cost_budget_microusd,
     }

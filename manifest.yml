@@ -2,9 +2,9 @@ id: compass
 title: Compass 电商经营分析 Agent
 status: active
 version: 0.0.1
-updated: 2026-12-07
+updated: 2026-12-11
 scope: cross-course-learner-project
-implementation_stage: lesson-33-memory-write-pipeline
+implementation_stage: lesson-34-memory-recall-reasoning
 repository_url: https://github.com/shanggqm/compass
 scaffold_release: v0.0.1
 course_submodule_path: learner-kit/code/compass
@@ -13,6 +13,7 @@ canonical:
   source: .
   verification: docs/verification.md
   database_migrations: docs/database-migrations.md
+  memory_recall: mai-specs/962-lesson-34-memory-recall-reasoning/BRIEF.md
   memory_write_pipeline: mai-specs/963-lesson-33-memory-write-pipeline/BRIEF.md
   memory_foundation: apps/memory/db/main/README.md
   coding_style: docs/coding-style.md
@@ -83,6 +84,6 @@ related_apps:
     status: review
   memory:
     path: apps/memory
-    responsibility: scoped-memory-write-pipeline-versioning-settings-and-recall
+    responsibility: scoped-memory-write-pipeline-versioning-hybrid-recall-and-evidence
     port: 8103
     status: review

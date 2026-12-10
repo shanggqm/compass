@@ -78,6 +78,9 @@ def create_model_service(gate):
             get_engine(),
             SecretStore(settings.compass_model_encryption_key),
             settings.compass_model_allowed_origins,
+            budget_profiles=settings.compass_autonomy_model_profiles
+            if settings.compass_controlled_autonomy_enabled
+            else None,
         ),
         gate=gate,
     )

@@ -27,7 +27,11 @@ logger = logging.getLogger(__name__)
 
 class Runtime:
     def __init__(self, adapters: Mapping[AdapterKind, ProviderAdapter]):
-        if not adapters or set(adapters) - {"litellm_chat", "systemone_decision"}:
+        if not adapters or set(adapters) - {
+            "litellm_chat",
+            "systemone_decision",
+            "openai_decision",
+        }:
             raise ValueError("unsupported adapter mapping")
         self.adapters = MappingProxyType(dict(adapters))
 

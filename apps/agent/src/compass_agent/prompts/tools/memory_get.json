@@ -1,0 +1,24 @@
+{
+  "type": "function",
+  "function": {
+    "name": "memory_get",
+    "description": "- 按已知记忆 ID 读取可见的原始摘录、来源和相邻版本。\n- 回答需要原文、出处或版本依据且上下文仅有摘要时调用；回溯历史规则时沿用检索时点。已有完整依据时跳过。",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_id": {
+          "description": "已有上下文或检索结果中的记忆 UUID。",
+          "maxLength": 36,
+          "type": "string"
+        },
+        "as_of": {
+          "type": "string",
+          "description": "核查历史时填写当时的业务日期 YYYY-MM-DD，省略时取当前时间。"
+        }
+      },
+      "required": ["memory_id"],
+      "type": "object"
+    }
+  },
+  "examples": []
+}

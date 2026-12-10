@@ -151,8 +151,8 @@ def test_large_pool_and_extension_budget():
         context(selected_mcp_server_ids=frozenset({UUID(int=1)}), tool_search_mode="off"),
     )
     assert len(names(result) - CORE) == 12
-    assert "memory_search" in result.deferred_pool
-    assert len(result.deferred_pool) == 27
+    assert {"memory_search", "memory_get"} <= set(result.deferred_pool)
+    assert len(result.deferred_pool) == 28
     validate_catalog(result.definitions)
     assert result.trace.declaration_bytes == len(
         json_bytes([d.model_dump() for d in result.definitions])

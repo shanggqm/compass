@@ -76,7 +76,7 @@ async def test_user_switch_skips_model_and_failures_return_to_queue(monkeypatch)
         memory_has_query=True,
         run_id="test-run",
         epoch=1,
-        store=object(),
+        store=SimpleNamespace(engine=object()),
     )
     client = SimpleNamespace(settings=AsyncMock(return_value={"auto_extract_enabled": False}))
     monkeypatch.setattr(extractor.MemoryServiceClient, "from_settings", lambda *_: client)
@@ -171,7 +171,7 @@ async def test_verified_run_or_goal_archives_sourced_trace(monkeypatch, goal):
         answer_evidence={"root": {"result": sample}},
         memory_goal_complete=goal,
         epoch=1,
-        store=object(),
+        store=SimpleNamespace(engine=object()),
         prompt=Mock(return_value="extract"),
         user_question="比较两个月",
         run_id=uuid4(),

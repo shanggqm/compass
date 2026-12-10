@@ -22,6 +22,7 @@ from compass_agent.llm.contracts import (
 )
 from compass_agent.llm.executor import ReliableExecutor
 from compass_agent.llm.litellm_chat import LiteLLMChatAdapter
+from compass_agent.llm.openai_decision import OpenAIDecisionAdapter
 from compass_agent.llm.policy import CallPolicy, LogicalPolicy
 from compass_agent.llm.runtime import Runtime
 from compass_agent.llm.systemone_decision import SystemOneDecisionAdapter
@@ -49,6 +50,7 @@ def create_runtime(secrets, transport_factory=None):
         {
             "litellm_chat": LiteLLMChatAdapter(ModelContinuationCodec(secrets), transport_factory),
             "systemone_decision": SystemOneDecisionAdapter(transport_factory),
+            "openai_decision": OpenAIDecisionAdapter(transport_factory),
         }
     )
 

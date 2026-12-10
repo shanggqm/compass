@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const memoryTypes = {
+  personal_profile: "个人档案",
   user_preference: "个人偏好",
   entity_alias: "实体别名",
   business_exception: "业务例外",

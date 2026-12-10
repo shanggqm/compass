@@ -9,7 +9,9 @@ from compass_agent.context_security.policy import SecurityEventRecord, aggregate
 from compass_agent.schemas import ChatMessage, GenerateInput
 
 
-def secure_optimized_frame(frame, trusted, journal):
+def secure_optimized_frame(
+    frame, trusted, journal, *, memory_extension_text=None, recall_visible=None
+):
     request = frame["input"]["request"]
     messages = [ChatMessage.model_validate(m) for m in request["messages"]]
     prior = frame["receipt"]["contextOps"]
@@ -39,6 +41,8 @@ def secure_optimized_frame(frame, trusted, journal):
         value,
         limit,
         candidates=clean,
+        memory_extension_text=memory_extension_text,
+        recall_visible=recall_visible,
         continuation_extra=frame["receipt"]["budget"].get("protocolExtra", 0),
     )
     kept = {s.item for s in selections if s.decision == "selected"}
@@ -76,5 +80,11 @@ def secure_optimized_frame(frame, trusted, journal):
     frame["receipt"]["selections"] = [asdict(s) for s in selections]
     frame["receipt"]["compactions"].extend(asdict(t) for t in transforms)
     frame["receipt"]["budget"].update(before=before, after=after)
+    if memory_extension_text and memory_extension_text not in (value.messages[0].content or ""):
+        frame["receipt"]["files"] = [
+            file
+            for file in frame["receipt"]["files"]
+            if file["path"] != "shared/fragments/memory-extension.md"
+        ]
     frame["receipt"]["sourceDeps"] = frame.get("contextOptimization", {}).get("sourceDeps", [])
     return frame

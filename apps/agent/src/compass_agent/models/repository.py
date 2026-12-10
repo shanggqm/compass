@@ -26,6 +26,7 @@ from compass_agent.llm.contracts import (
 from compass_agent.llm.errors import RuntimeFailure
 from compass_agent.llm.policy import CallPolicy
 from compass_agent.models import PreparedCall, RoutingGrant
+from compass_agent.models.budgets import budget_profile
 from compass_agent.models.entities import ModelCall, ModelChange, Provider
 from compass_agent.models.errors import ModelError
 from compass_agent.models.generation import (
@@ -65,7 +66,8 @@ def aware(value):
 
 
 class ModelRepository:
-    def __init__(self, engine, secrets: SecretStore, allowed_origins: str):
+    def __init__(self, engine, secrets: SecretStore, allowed_origins: str, *, budget_profiles=None):
+        self.budget_profiles = budget_profiles
         self.engine = engine
         self.secrets = secrets
         self.allowed_origins = allowed_origins
@@ -227,6 +229,11 @@ class ModelRepository:
                     or command.connection_params is not None
                 ):
                     row.binding_version = row.version
+                if row.enabled and row.chat_visible and self.budget_profiles is not None:
+                    if not budget_profile(self.budget_profiles, row):
+                        raise ModelError("analysis_budget_required")
+                    if self.secrets.open_connection(row.id, row.api_key_ciphertext)[1]:
+                        raise ModelError("analysis_budget_connection_params")
                 row.updated_at = now()
                 row.updated_by = context.actor_user_id
                 session.add(row)
@@ -369,6 +376,13 @@ class ModelRepository:
                     )
                     for row in rows
                     if chat_supported(row)
+                    and (
+                        self.budget_profiles is None
+                        or (
+                            budget_profile(self.budget_profiles, row)
+                            and not self.secrets.open_connection(row.id, row.api_key_ciphertext)[1]
+                        )
+                    )
                 ]
             )
 

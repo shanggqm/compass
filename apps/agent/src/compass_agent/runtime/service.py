@@ -121,8 +121,11 @@ def build_run_route(selected, journal, command, declarations, search, supported)
             getattr(selected.features, "response_mode", None),
             getattr(selected, "deliverable", None),
         )
+    from compass_agent.context_runtime.memory_provider import choose_preload
+
     capabilities = selected.provider.capabilities
     return RunRoute(
+        preload_memory=choose_preload(selected),
         provider_id=selected.provider.id,
         binding_version=selected.provider.binding_version,
         model_label=selected.provider.alias,
@@ -575,10 +578,16 @@ class RunService(RuntimeTurn):
             skill_loader = _load_skill
             capabilities = capabilities | {"tool_search", "skill_loader"}
         memory = None
-        if modern and journal.context_binding.get("memoryVersion") == 1:
+        memory_version = (getattr(journal, "context_binding", None) or {}).get("memoryVersion", 0)
+        if modern and memory_version in {1, 2}:
             from compass_agent.memory.client import MemoryServiceClient
 
-            memory = MemoryServiceClient.from_settings(journal.store.source_settings, context)
+            memory = MemoryServiceClient.from_settings(
+                journal.store.source_settings,
+                context,
+                journal.store.engine if memory_version == 2 else None,
+                getattr(journal.store, "contextops", None),
+            )
             capabilities |= {"memory"}
         goals = None
         if (
@@ -594,6 +603,7 @@ class RunService(RuntimeTurn):
             frozenset(capabilities),
             goals=goals,
             memory=memory,
+            memory_version=memory_version,
             result_reader=result_reader.read if result_reader else None,
             tool_searcher=tool_searcher,
             skill_loader=skill_loader,

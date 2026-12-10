@@ -236,31 +236,57 @@ async def call_model(journal, executor, step, draft, route, trusted, control, bu
         route.binding_version,
     )
 
-    memory_enabled = binding.get("memoryVersion") == 1 and path == "root" and phase != "identify"
+    memory_version = binding.get("memoryVersion")
+    memory_enabled = phase != "identify" and (
+        memory_version == 2 or (memory_version == 1 and path == "root")
+    )
     memory_context = None
     memory_digest = None
+    preload_trace = None
+    memory_extension = False
+    memory_extension_text = None
+    recall_visible = None
 
     async def read_inputs():
-        nonlocal draft, memory_context, memory_digest
-        # Accepted calls replay their recorded inputs. Unsent memory-enabled frames
-        # must check the current scope again before the journal can dispatch them.
+        nonlocal draft, memory_context, memory_digest, preload_trace, memory_extension
+        nonlocal recall_visible
         lookup = {"accepted_only": True} if memory_enabled else {}
         if await asyncio.to_thread(journal.has_step, node_key, **lookup):
             return None
         permitted = await journal.capabilities() if journal.capabilities else {}
         if memory_enabled and permitted.get("analysis") and permitted.get("model"):
-            from compass_agent.context_runtime.memory_provider import load_memory
+            if memory_version == 1:
+                from compass_agent.context_runtime.memory_provider import load_memory
 
-            memory_context = await load_memory(
-                journal.store,
-                trusted,
-                journal.run_id,
-                journal.context_questions.get(path, ""),
-                search=route.requires_plan
-                or route.deliverable == "data_analysis"
-                or "memory_search" in getattr(route, "required_tools", ()),
-            )
-            memory_digest = hashlib.sha256((memory_context or "").encode()).hexdigest()
+                memory_context = await load_memory(
+                    journal.store,
+                    trusted,
+                    journal.run_id,
+                    journal.context_questions.get(path, ""),
+                    search=route.requires_plan
+                    or route.deliverable == "data_analysis"
+                    or "memory_search" in getattr(route, "required_tools", ()),
+                )
+                memory_digest = hashlib.sha256((memory_context or "").encode()).hexdigest()
+            else:
+                from compass_agent.context_runtime.memory_provider import prepare_recall_frame
+
+                (
+                    draft,
+                    preload,
+                    memory_extension,
+                    memory_digest,
+                    recall_visible,
+                ) = await prepare_recall_frame(
+                    journal,
+                    trusted,
+                    draft,
+                    route,
+                    phase,
+                    journal.context_questions.get(path),
+                    root=path == "root",
+                )
+                memory_context, preload_trace = preload.xml, preload.trace
             if (
                 draft.continuation_token
                 and (previous or {}).get("memorySourceDigest") != memory_digest
@@ -344,13 +370,14 @@ async def call_model(journal, executor, step, draft, route, trusted, control, bu
     frame = {}
     fresh = False
     optimizer = getattr(journal, "context_optimizer", None)
-    if child or getattr(journal, "answer_turn", {}).get(path, {}).get("purpose") in {
-        "verify",
-        "answer_stream",
-    }:
+    purpose = getattr(journal, "answer_turn", {}).get(path, {}).get("purpose")
+    # A completed work step already handed its assembled messages to the answer.
+    # A direct answer is the first model step and needs its own history assembly.
+    if child or purpose == "verify" or (purpose == "answer_stream" and previous is not None):
         optimizer = None
 
     def build(tx):
+        nonlocal memory_extension_text
         if inputs is None:
             raise ModelError("checkpoint_corrupt", 409)
         permitted, registry_context = inputs
@@ -451,6 +478,8 @@ async def call_model(journal, executor, step, draft, route, trusted, control, bu
             registry_context=registry_context,
             memory_context=memory_context,
             memory_enabled=memory_enabled,
+            memory_extension=memory_extension,
+            recall_visible=recall_visible,
             run_facts=getattr(journal, "prompt_facts", None),
             variables={
                 **report_variables(
@@ -484,11 +513,12 @@ async def call_model(journal, executor, step, draft, route, trusted, control, bu
             reviewing=getattr(journal, "answer_turn", {}).get(path, {}).get("purpose") == "verify",
         )
         value, continuation = reconcile_continuation(draft, value, continuation)
+        memory_extension_text = value.memory_extension_text
         if memory_digest:
             value.receipt["memorySourceDigest"] = memory_digest
         value.receipt["ownerDecisionDigest"] = decision_digest
         data = value.request.model_dump(mode="json", exclude={"continuation_token"})
-        return {
+        compiled_frame = {
             "input": {
                 "provider": str(route.provider_id),
                 "binding": route.binding_version,
@@ -500,6 +530,11 @@ async def call_model(journal, executor, step, draft, route, trusted, control, bu
             "continuation": continuation,
             "receipt": value.receipt,
         }
+        if preload_trace is not None and optimizer is None:
+            from compass_agent.context_runtime.memory_provider import record_preload
+
+            record_preload(compiled_frame, preload_trace)
+        return compiled_frame
 
     frame_factory = build
     if optimizer and inputs is not None:
@@ -518,10 +553,21 @@ async def call_model(journal, executor, step, draft, route, trusted, control, bu
             route,
             model_limits(route, budget),
             draft,
+            memory_extension_text=memory_extension_text,
         )
         from compass_agent.context_ops.integration import secure_optimized_frame
 
-        compiled = secure_optimized_frame(compiled, trusted, journal)
+        compiled = secure_optimized_frame(
+            compiled,
+            trusted,
+            journal,
+            memory_extension_text=memory_extension_text,
+            recall_visible=recall_visible,
+        )
+        if preload_trace is not None:
+            from compass_agent.context_runtime.memory_provider import record_preload
+
+            record_preload(compiled, preload_trace)
 
         def frozen_frame(tx):
             return compiled
@@ -678,8 +724,15 @@ async def call_model(journal, executor, step, draft, route, trusted, control, bu
     async def invoke():
         assert step.prepared_request is not None
         from compass_agent.context_ops.recorder import capture
+        from compass_agent.llm.memory_message import bind_memory_pair
 
-        with capture(journal, trusted, frame["receipt"]):
+        with (
+            capture(journal, trusted, frame["receipt"]),
+            bind_memory_pair(
+                frame["receipt"].get("memoryMessageDigest") if memory_version == 2 else None,
+                journal.context_questions.get(path),
+            ),
+        ):
             return await executor._invoke_model_live(
                 step,
                 step.prepared_request,

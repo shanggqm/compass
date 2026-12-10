@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -13,8 +14,11 @@ import psycopg
 from alembic import command
 from alembic.config import Config
 from compass_memory.database import (
+    EVOLUTION,
     FOUNDATION,
+    HYBRID,
     MIGRATOR,
+    PROFILE_FIELDS,
     REVISION,
     RUNTIME,
     ConfigurationError,
@@ -26,7 +30,20 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parents[1] / "db/main"
-INCREMENT = f"upgrades/0001__{REVISION}.sql"
+REVISIONS = ("0000", FOUNDATION, EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION)
+FEATURE = {
+    FOUNDATION: "964",
+    EVOLUTION: "963",
+    HYBRID: "962",
+    PROFILE_FIELDS: "personal-profile",
+    REVISION: "profile-document",
+}
+
+
+def increment(start: str, target: str) -> str:
+    return f"upgrades/{start[:4]}__{target}.sql"
+
+
 MARKER = "compass:memory/main"
 LOCK = 964001
 
@@ -125,7 +142,7 @@ def render_sql(start: str, target: str) -> str:
     command.upgrade(config(output=output), revision_range, sql=True)
     marker = f"COMMENT ON TABLE alembic_version IS '{ledger_marker(target)}';"
     body = output.getvalue().replace("COMMIT;", marker + "\n\nCOMMIT;")
-    feature = "964" if target == FOUNDATION else "963"
+    feature = FEATURE[target]
     header = (
         f"-- memory/main | Feature {feature} | {start} -> {target} | PostgreSQL 17 + pgvector\n"
     )
@@ -137,26 +154,26 @@ def render_sql(start: str, target: str) -> str:
 def deliveries() -> dict[Path, str]:
     outputs = {
         "bootstrap.sql": render_sql("0000", REVISION),
-        f"upgrades/0000__{FOUNDATION}.sql": render_sql("0000", FOUNDATION),
-        INCREMENT: render_sql(FOUNDATION, REVISION),
+        **{
+            increment(start, end): render_sql(start, end)
+            for start, end in zip(REVISIONS, REVISIONS[1:], strict=False)
+        },
     }
     manifest = {
         "owner": "memory/main",
-        "feature": "963",
-        "from": FOUNDATION,
+        "feature": FEATURE[REVISION],
+        "from": PROFILE_FIELDS,
         "to": REVISION,
         "engine": "PostgreSQL 17 + pgvector",
         "tool": f"Alembic {alembic.__version__}",
-        "sources": {
-            str(source(r)): digest((ROOT / source(r)).read_bytes()) for r in (FOUNDATION, REVISION)
-        },
+        "sources": {str(source(r)): digest((ROOT / source(r)).read_bytes()) for r in REVISIONS[1:]},
         "files": {name: digest(content.encode()) for name, content in outputs.items()},
         "generate": "pnpm db:sql -F memory",
-        "apply": f"pnpm db:apply-sql -F memory -- --from {FOUNDATION} --to {REVISION}",
+        "apply": f"pnpm db:apply-sql -F memory -- --from {PROFILE_FIELDS} --to {REVISION}",
         "prerequisites": "provisioned memory/main, pgvector and dedicated roles",
         "transaction": "one managed transaction guarded by a PostgreSQL advisory lock",
-        "dataImpact": "preserves foundation items, adds provenance, version links and settings",
-        "recovery": "stop writes and back up both tables before downgrading to foundation",
+        "dataImpact": "merges permanent profile fields per owner; retains history",
+        "recovery": "downgrade keeps the complete profile text as a personal preference",
     }
     outputs["manifest.json"] = json.dumps(manifest, indent=2) + "\n"
     return {ROOT / "sql" / name: content for name, content in outputs.items()}
@@ -198,27 +215,33 @@ def version(connection: Connection) -> str:
     ).all()
     revision = ledger[0][0] if len(ledger) == 1 else None
     expected = {"alembic_version", "memory_items"}
-    if revision == REVISION:
+    if revision in (EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION):
         expected.add("memory_user_settings")
     if (
-        revision not in (FOUNDATION, REVISION)
+        revision not in REVISIONS[1:]
         or objects != expected
         or ledger != [(revision, ledger_marker(revision))]
     ):
         raise ConfigurationError("Unexpected Memory revision or migration source checksum")
+    vector_shape = connection.execute(
+        text("""
+        SELECT format_type(atttypid,atttypmod),
+               to_regclass('public.memory_active_embedding_hnsw') IS NOT NULL,
+               to_regclass('public.memory_entity_tags_gin') IS NOT NULL
+        FROM pg_attribute WHERE attrelid='public.memory_items'::regclass AND attname='embedding'
+    """)
+    ).one_or_none()
+    if vector_shape != (
+        "vector(1024)" if revision in (HYBRID, PROFILE_FIELDS, REVISION) else "vector(1536)",
+        revision in (HYBRID, PROFILE_FIELDS, REVISION),
+        revision in (EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION),
+    ):
+        raise ConfigurationError("Unexpected Memory vector or index schema")
     return revision
 
 
-def migrate(mode: str, start: str | None = None, target: str | None = None) -> str:
-    target = target or (FOUNDATION if mode == "downgrade" else REVISION)
-    if start not in {None, "0000", FOUNDATION, REVISION} or target not in {
-        "0000",
-        FOUNDATION,
-        REVISION,
-    }:
-        raise ConfigurationError("Unknown Memory migration range")
-    if mode == "apply-sql":
-        export_sql(True)
+@contextmanager
+def migration_transaction():
     dsn = database_url("MEMORY_MIGRATION_DATABASE_URL", MIGRATOR)
     engine = create_engine(re.sub("^postgres(?:ql)?://", "postgresql+psycopg://", dsn))
     try:
@@ -234,68 +257,134 @@ def migrate(mode: str, start: str | None = None, target: str | None = None) -> s
             connection.exec_driver_sql("SET LOCAL lock_timeout='5s'")
             connection.exec_driver_sql("SET LOCAL search_path=public,pg_catalog")
             connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": LOCK})
-            current = version(connection)
-            if start and start != current:
-                raise ConfigurationError("Unexpected starting Memory revision")
-            if mode == "downgrade":
-                if target == "0000" and current != "0000":
-                    command.downgrade(config(connection), "base")
-                    connection.exec_driver_sql("DROP TABLE alembic_version")
-                elif current == REVISION and target == FOUNDATION:
-                    command.downgrade(config(connection), FOUNDATION)
-                    connection.exec_driver_sql(
-                        f"COMMENT ON TABLE alembic_version IS '{ledger_marker(FOUNDATION)}'"
-                    )
-                else:
-                    raise ConfigurationError("Invalid Memory downgrade range")
-                if version(connection) != target:
-                    raise ConfigurationError("Unexpected Memory downgrade result")
-                return "downgraded"
-            if current == target:
-                return "already_applied"
-            if target == "0000" or current == REVISION:
-                raise ConfigurationError("Invalid Memory upgrade range")
-            if mode == "apply-sql":
-                filename = (
-                    INCREMENT
-                    if current == FOUNDATION
-                    else (
-                        "bootstrap.sql"
-                        if target == REVISION
-                        else f"upgrades/0000__{FOUNDATION}.sql"
-                    )
-                )
-                body = (ROOT / "sql" / filename).read_text()
-                connection.exec_driver_sql(body.replace("BEGIN;\n", "").replace("COMMIT;\n", ""))
-            else:
-                command.upgrade(config(connection), target)
-                connection.exec_driver_sql(
-                    f"COMMENT ON TABLE public.alembic_version IS '{ledger_marker(target)}'"
-                )
-            if version(connection) != target:
-                raise ConfigurationError("Unexpected Memory migration result")
+            yield connection
     finally:
         engine.dispose()
+
+
+def derived_vectors(backup_count: int | None, backup_digest: str | None, clear: bool) -> str:
+    with migration_transaction() as connection:
+        if version(connection) not in (EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION):
+            raise ConfigurationError("Expected Memory write pipeline or hybrid search revision")
+        if clear:
+            connection.exec_driver_sql("LOCK TABLE memory_items IN ACCESS EXCLUSIVE MODE")
+        hasher = hashlib.sha256()
+        count = 0
+        with connection.execute(
+            text("""
+            SELECT id, vector_send(embedding) FROM memory_items
+            WHERE embedding IS NOT NULL ORDER BY id
+        """).execution_options(yield_per=256)
+        ) as rows:
+            for identifier, binary_vector in rows:
+                count += 1
+                hasher.update(identifier.bytes)
+                hasher.update(binary_vector)
+        summary = {"count": count, "sha256": hasher.hexdigest()}
+        if clear:
+            if (backup_count, backup_digest) != (count, summary["sha256"]):
+                raise ConfigurationError("Restored backup vector count or digest differs")
+            connection.exec_driver_sql(
+                "UPDATE memory_items SET embedding=NULL WHERE embedding IS NOT NULL"
+            )
+        return json.dumps(summary)
+
+
+def migrate(mode: str, start: str | None = None, target: str | None = None) -> str:
+    target = target or (PROFILE_FIELDS if mode == "downgrade" else REVISION)
+    if (start is not None and start not in REVISIONS) or target not in REVISIONS:
+        raise ConfigurationError("Unknown Memory migration range")
+    if mode == "apply-sql":
+        export_sql(True)
+    with migration_transaction() as connection:
+        current = version(connection)
+        if start and start != current:
+            raise ConfigurationError("Unexpected starting Memory revision")
+        if mode == "downgrade":
+            if target == "0000" and current != "0000":
+                command.downgrade(config(connection), "base")
+                connection.exec_driver_sql("DROP TABLE alembic_version")
+            elif REVISIONS.index(current) > REVISIONS.index(target):
+                command.downgrade(config(connection), target)
+                connection.exec_driver_sql(
+                    f"COMMENT ON TABLE alembic_version IS '{ledger_marker(target)}'"
+                )
+            else:
+                raise ConfigurationError("Invalid Memory downgrade range")
+            if version(connection) != target:
+                raise ConfigurationError("Unexpected Memory downgrade result")
+            return "downgraded"
+        if current == target:
+            return "already_applied"
+        if REVISIONS.index(target) < REVISIONS.index(current):
+            raise ConfigurationError("Invalid Memory upgrade range")
+        if mode == "apply-sql":
+            start_index, end_index = REVISIONS.index(current), REVISIONS.index(target)
+            files = (
+                ["bootstrap.sql"]
+                if current == "0000" and target == REVISION
+                else [
+                    increment(REVISIONS[i], REVISIONS[i + 1]) for i in range(start_index, end_index)
+                ]
+            )
+            for name in files:
+                body = (ROOT / "sql" / name).read_text()
+                connection.exec_driver_sql(body.replace("BEGIN;\n", "").replace("COMMIT;\n", ""))
+        else:
+            command.upgrade(config(connection), target)
+            connection.exec_driver_sql(
+                f"COMMENT ON TABLE public.alembic_version IS '{ledger_marker(target)}'"
+            )
+        if version(connection) != target:
+            raise ConfigurationError("Unexpected Memory migration result")
     return "applied"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["provision", "migrate", "sql", "apply-sql", "downgrade"])
+    parser.add_argument(
+        "action",
+        choices=[
+            "provision",
+            "migrate",
+            "sql",
+            "apply-sql",
+            "downgrade",
+            "vector-digest",
+            "clear-derived-vectors",
+        ],
+    )
     parser.add_argument("--from", dest="start")
     parser.add_argument("--to", dest="target")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--backup-count", type=int)
+    parser.add_argument("--backup-sha256")
     args = parser.parse_args()
     try:
         if args.action == "provision":
             print(provision())
         elif args.action == "sql":
             print(export_sql(args.check))
+        elif args.action in ("vector-digest", "clear-derived-vectors"):
+            print(
+                derived_vectors(
+                    args.backup_count, args.backup_sha256, args.action == "clear-derived-vectors"
+                )
+            )
         else:
             print(migrate(args.action, args.start, args.target))
     except ConfigurationError as exc:
         parser.exit(1, f"{exc}\n")
-    except (psycopg.Error, SQLAlchemyError):
+    except SQLAlchemyError as exc:
+        message = (
+            getattr(getattr(getattr(exc, "orig", None), "diag", None), "message_primary", "") or ""
+        )
+        if re.fullmatch(
+            r"Memory vector dimension change blocked: [0-9]+ nonempty vectors", message
+        ):
+            parser.exit(1, message + "\n")
+        parser.exit(1, "Memory database operation failed; check connection, roles and revision.\n")
+    except psycopg.Error:
         parser.exit(1, "Memory database operation failed; check connection, roles and revision.\n")
 
 

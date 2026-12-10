@@ -72,7 +72,6 @@ class RunScheduler:
         if not isinstance(raw, dict):
             raise ValueError("Runtime tenant overrides must be an object")
         self.overrides = {}
-        self.budget = budget_snapshot(settings)
         for tenant, limits in raw.items():
             tenant = str(UUID(tenant))
             if not isinstance(limits, dict) or set(limits) - {"active", "backlog"}:
@@ -86,6 +85,9 @@ class RunScheduler:
                 raise ValueError("Tenant backlog overrides may only lower the configured limit")
             self.overrides[tenant] = limits
         self.owner_boot_id: UUID | None = None
+
+    def budget_for_run(self, tx):
+        return budget_snapshot(self.settings, tx)
 
     @staticmethod
     def admission(tx):

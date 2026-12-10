@@ -118,11 +118,14 @@ def test_v3_stream_delivery_and_replay(targets, mode, monkeypatch):
         selection=cast(Any, {"mode": "fixed", "provider_id": PROVIDER_ID}),
     )
     run_id = UUID(store.submit(command, CHAT)["runId"])
-    if mode == "legacy":
+    if mode in {"legacy", "review_missing"}:
         with store.transaction() as tx:
             _, run = store.lock(tx, run_id)
             config = dict(run.config_snapshot)
-            config["contextRuntime"] = {**config["contextRuntime"], "completionReview": 0}
+            config["contextRuntime"] = {
+                **config["contextRuntime"],
+                "completionReview": int(mode == "review_missing"),
+            }
             run.config_snapshot = config
     assert store.read_run(run_id).config_snapshot["contextRuntime"]["answerProtocol"] == 3
     epoch = store.claim(run_id, uuid4())
@@ -388,7 +391,7 @@ def test_v3_stream_delivery_and_replay(targets, mode, monkeypatch):
             for request in invocations
             if request.tools
         )
-        if mode in {"legacy", "direct", "forced"}:
+        if mode in {"legacy", "direct"}:
             assert reviewed == 0
         else:
             assert reviewed >= 1
@@ -396,6 +399,8 @@ def test_v3_stream_delivery_and_replay(targets, mode, monkeypatch):
             isinstance(event, dict) and event.get("event", {}).get("type") == "message.delta"
             for event in events
         )
+        if mode == "plain":
+            assert sum(bool(request.tools) for request in invocations) == 1
         count = len(invocations)
         store.recover_boot(uuid4())
         epoch = store.claim(run_id, uuid4())
@@ -416,6 +421,30 @@ def test_v3_stream_delivery_and_replay(targets, mode, monkeypatch):
         publish_pending(store, run_id)
         index = read_citations(store, run_id, CHAT)
         assert bool(index["anchors"]) == evidential, (done._citations, index)
+        if mode in {"plain", "direct"}:
+            prior_question, prior_answer = command.question, done.final_answer
+            command = command.model_copy(
+                update={
+                    "request_id": uuid4(),
+                    "session_id": store.read_run(run_id).session_id,
+                    "question": "你刚才怎么回答的？",
+                }
+            )
+            run_id = UUID(store.submit(command, CHAT)["runId"])
+            epoch = store.claim(run_id, uuid4())
+            start = len(invocations)
+            followup_done = asyncio.run(perform())
+            followup = invocations[start:]
+            assert len(followup) == (1 if mode == "direct" else 2)
+            for request in followup:
+                contents = [message.content or "" for message in request.messages]
+                assert sum(prior_question in content for content in contents) == 1
+                assert sum(prior_answer in content for content in contents) == 1
+                assert contents.count(command.question) == 1
+            store.recover_boot(uuid4())
+            epoch = store.claim(run_id, uuid4())
+            assert asyncio.run(perform(replay=True)) == followup_done
+            assert len(invocations) == start + len(followup)
         if done._delivery is not None:
             from compass_agent.runtime.entities import AgentArtifact
             from sqlalchemy import select
@@ -508,12 +537,12 @@ def test_49_tool_frozen_pool_and_work_prefix_survive_another_owner(runtime27):
     from compass_agent.tools.contracts import json_bytes
     from compass_agent.tools.registry import ToolRegistry
 
-    from .test_tool_assembly import entries, extension
+    from .test_tool_assembly import CORE, entries, extension
 
     store, run_id, epoch, wf = runtime27
     assert CHAT.scope.kind == "tenant"
     pool = entries()
-    for i in range(30):
+    for i in range(49 - len(pool)):
         name = f"workflow_{(wf if i == 0 else UUID(int=i)).hex}"
         pool[name] = extension(name, workflow_id=wf if i == 0 else UUID(int=i))
     registry = ToolRegistry(pool.values())
@@ -543,8 +572,10 @@ def test_49_tool_frozen_pool_and_work_prefix_survive_another_owner(runtime27):
             result, trace = assemble(
                 journal, tx, request, draft, {"plugins": True, "semantic_maintainer": True}
             )
-            assert trace["authorized_count"] == 49 and trace["exposed_count"] == 14
-            assert "python_analysis" in {tool.function.name for tool in result.tools}
+            exposed = {tool.function.name for tool in result.tools}
+            assert trace["authorized_count"] == 49 and trace["exposed_count"] == len(exposed)
+            assert CORE | {"python_analysis", "create_workflow", f"workflow_{wf.hex}"} <= exposed
+            assert {"memory_search", "memory_get"}.isdisjoint(exposed)
             return sha256(json_bytes([d.model_dump() for d in result.tools])).hexdigest()
 
     before = visible(first)

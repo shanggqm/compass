@@ -77,8 +77,9 @@ REVISIONS = {
     "0022": "0022_plugin_marketplace_lite.py",
     "0023": "0023_skill_observability_summary.py",
     "0024": "0024_dashboard_assets_and_skill_evolution.py",
+    "0025": "0025_openai_decision.py",
 }
-TARGET = "0024"
+TARGET = "0025"
 ASSET_TABLES = {
     m.__tablename__
     for m in (
@@ -460,9 +461,15 @@ def inspect_version(connection, *, legacy: bool = False) -> str:
             for item in inspector.get_check_constraints("model_provider")
             if item["name"] == "ck_model_provider_adapter"
         )
-        expected_adapter = "aliyun_decision" if revision == "0002" else "systemone_decision"
+        expected_adapters = (
+            ["litellm_chat", "aliyun_decision"]
+            if revision == "0002"
+            else ["litellm_chat", "systemone_decision", "openai_decision"]
+            if revision >= "0025"
+            else ["litellm_chat", "systemone_decision"]
+        )
         # PostgreSQL renders IN as = ANY(ARRAY[...]); literals are stable across both.
-        if re.findall(r"'([^']*)'", adapter_check) != ["litellm_chat", expected_adapter]:
+        if re.findall(r"'([^']*)'", adapter_check) != expected_adapters:
             raise DatabaseError("Agent adapter constraint drift at registered revision")
     return revision
 
@@ -587,6 +594,7 @@ def sql_delivery(start: str, target: str = TARGET) -> str:
         "0022": "969",
         "0023": "967",
         "0024": "966",
+        "0025": "993",
     }[target]
     change = "transactional Retail copy" if target == "0006" else "additive schema"
     if target == "0018":

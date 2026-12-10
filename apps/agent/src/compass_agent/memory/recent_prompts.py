@@ -9,7 +9,7 @@ from redis import Redis
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 from redis.retry import Retry
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -84,7 +84,7 @@ class RecentPrompts:
         except RedisError:
             logger.debug("recent_prompts.redis_bypass", exc_info=False)
 
-    def read(self, context, current_run):
+    def read(self, context, current_run, *, raise_unavailable=False):
         # Verify the current visible window on every read. A missed DEL during a Redis
         # outage, or a concurrent cache fill after DEL, cannot resurrect a deleted chat.
         memory_command = (
@@ -116,6 +116,8 @@ class RecentPrompts:
         )
         try:
             with Session(self.engine) as tx:
+                if tx.get_bind().dialect.name == "postgresql":
+                    tx.execute(text("SET LOCAL statement_timeout = '1200ms'"))
                 ids = tx.scalars(window).all()
                 if not ids:
                     return []
@@ -142,6 +144,8 @@ class RecentPrompts:
                         break
         except SQLAlchemyError:
             logger.warning("recent_prompts.database_unavailable")
+            if raise_unavailable:
+                raise
             return []
         try:
             self.cache.set(

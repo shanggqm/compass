@@ -38,6 +38,7 @@ class CatalogContext:
     skill_script: Callable | None = None
     goals: object | None = None
     memory: MemoryServiceClient | None = None
+    memory_version: int = 2
 
 
 @dataclass(frozen=True)

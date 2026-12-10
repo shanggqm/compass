@@ -500,7 +500,7 @@ class RuntimeStore:
                 "ledgerRevision": goal.ledger_revision,
             }
         if self.scheduler:
-            config["budget"] = self.scheduler.budget
+            config["budget"] = self.scheduler.budget_for_run(tx)
         if schedule:
             config["schedule"] = schedule
         if imported_history:
@@ -510,18 +510,23 @@ class RuntimeStore:
 
             config["contextRuntime"] = pin(tx, context, self)
             config["contextRuntime"]["answerProtocol"] = 3
-            config["contextRuntime"]["completionReview"] = 1
+            config["contextRuntime"]["completionReview"] = 2
             config["contextRuntime"]["toolRequirements"] = 1
-            from compass_agent.memory.client import MEMORY_TOOL_NAMES
             from compass_agent.promptops.reader import PromptReader
 
             paths = PromptReader.published_paths(tx, config["contextRuntime"]["generation"])
-            memory_paths = {
-                "shared/fragments/memory-policy.md",
-                *(f"tools/{name}.json" for name in MEMORY_TOOL_NAMES),
-            }
-            if memory_paths <= paths:
-                config["contextRuntime"]["memoryVersion"] = 1
+            if self.source_settings.compass_memory_enabled:
+                from compass_agent.memory.binding import published_memory_version
+
+                version = published_memory_version(
+                    tx, config["contextRuntime"]["generation"], paths
+                )
+                if version:
+                    config["contextRuntime"]["memoryVersion"] = version
+                if version == 2:
+                    config["contextRuntime"]["memoryExtension"] = (
+                        self.source_settings.compass_memory_proactive_extension_enabled
+                    )
             if "tools/run_skill_script.json" in paths:
                 config["contextRuntime"]["skillScripts"] = 1
             exact(

@@ -149,7 +149,8 @@ def collect(
         )
         trust = "managed" if m.role == "system" else "actor" if m.role == "user" else "observation"
         if i == memory_position:
-            required, kind, trust = False, "memory", "observation"
+            required = "<personal_profile>" in (m.content or "")
+            kind, trust = "memory", "observation"
         elif i == organization_position:
             required, kind, trust = True, "organization", "observation"
         elif i in required_positions:
@@ -183,8 +184,14 @@ def fit(
     metric_access=(),
     organization_position=None,
     candidates=None,
+    memory_extension_text=None,
+    recall_visible=None,
 ):
+    from dataclasses import replace
+
     from compass_agent.context_ops.compiler import compile_candidates
+    from compass_agent.context_runtime.memory_provider import has_memory_material
+    from compass_agent.harness.context import ContextLimit
 
     items = (
         candidates
@@ -194,12 +201,46 @@ def fit(
     payload = value.model_dump(mode="json", exclude_none=True, exclude={"continuation_token"})
     size = len(canonical(payload)) + len(value.messages) * 8 + continuation_extra
     overhead = max(0, size - sum(i.byte_bound for i in items))
-    selected, before, after, decisions, transforms = compile_candidates(
-        items,
-        limit,
-        overhead=overhead,
-        continuation=bool(value.continuation_token),
-    )
+    try:
+        result = compile_candidates(
+            items, limit, overhead=overhead, continuation=bool(value.continuation_token)
+        )
+    except ContextLimit:
+        if not memory_extension_text:
+            raise
+        result = None
+    if memory_extension_text and (
+        result is None or not has_memory_material(result[0], recall_visible)
+    ):
+        # Drop the managed suggestion when its only supporting material was isolated
+        # or omitted. Refit once so replay uses the actual system message and budget.
+        system = items[0]
+        content = system.message.content or ""
+        message = system.message.model_copy(
+            update={"content": content.replace("\n\n" + memory_extension_text, "", 1)}
+        )
+        payload = canonical(message.model_dump(mode="json", exclude_none=True))
+        items[0] = replace(
+            system,
+            message=message,
+            byte_bound=len(payload) + 8,
+            source=replace(system.source, key=hashlib.sha256(payload).hexdigest()),
+        )
+        return fit(
+            value.model_copy(
+                update={
+                    "messages": [message, *value.messages[1:]],
+                    "continuation_token": None,
+                    "thinking": False,
+                    "reasoning_effort": None,
+                }
+            ),
+            limit,
+            continuation_extra=continuation_extra,
+            candidates=items,
+        )
+    assert result is not None
+    selected, before, after, decisions, transforms = result
     return (
         value.model_copy(update={"messages": [i.message for i in selected]}),
         before,
@@ -240,6 +281,8 @@ def prepare_input(
     skill_assembly=None,
     memory_context=None,
     memory_enabled=False,
+    memory_extension=False,
+    recall_visible=None,
 ):
     from compass_agent.promptops.template import render
 
@@ -277,6 +320,8 @@ def prepare_input(
 
     names = {t.function.name for t in declared}
     usage = []
+    if binding.get("completionReview") == 2 and "final_answer" in names:
+        usage.append("answer/review.md")
     if "database_query" in names:
         usage.append("shared/tools/database-query.md")
     if "schedule_read" in names:
@@ -292,9 +337,15 @@ def prepare_input(
         paths.append("shared/fragments/context-results.md")
     if answer_mode:
         paths = ["answer/evidence.md" if answer_mode == "evidence" else "answer/plain.md"]
+    if memory_extension:
+        paths.append("shared/fragments/memory-extension.md")
     if memory_enabled:
         paths.append("shared/fragments/memory-policy.md")
     files = exact(tx, binding, paths)
+    extension_path = "shared/fragments/memory-extension.md"
+    extension_text = next(
+        (render(f.path, f.body, variables) for f in files if f.path == extension_path), None
+    )
     receipts = [f.receipt() for f in files]
     definitions = [f"tools/{tool.name}.json" for tool in TOOLS if tool.name in names]
     receipts.extend(f.receipt() for f in exact(tx, binding, definitions))
@@ -337,7 +388,12 @@ def prepare_input(
         if "database_query" in [t.function.name for t in declared]:
             used_sources = {**used_sources, **current}
     else:
-        sections = [render(f.path, f.body, variables) for f in files]
+        policy_tail = memory_enabled and binding.get("memoryVersion") == 2
+        sections = [
+            render(f.path, f.body, variables)
+            for f in files
+            if not (policy_tail and f.path == "shared/fragments/memory-policy.md")
+        ]
         if ctx.phase != "identify":
             (scene_catalog,) = exact(tx, binding, ["support/routing/scenes.json"])
             scene = json.loads(scene_catalog.body)["scenes"].get(ctx.scene, {})
@@ -432,9 +488,15 @@ def prepare_input(
                     for i in reversed(range(1, len(messages)))
                     if messages[i].role == "user" and messages[i].content == question
                 ),
-                max((i for i, m in enumerate(messages) if m.role == "user"), default=len(messages)),
+                None,
             )
-            messages.insert(memory_position, ChatMessage(role="user", content=memory_context))
+            if memory_position is None and binding.get("memoryVersion") == 1:
+                memory_position = max(
+                    (i for i, message in enumerate(messages) if message.role == "user"),
+                    default=len(messages),
+                )
+            if memory_position is not None:
+                messages.insert(memory_position, ChatMessage(role="user", content=memory_context))
         used_sources = {m.source: current[m.source] for m in selected_metrics}
         metric_ids = [m.metric_id for m in selected_metrics]
         metric_sources = used_sources
@@ -442,6 +504,15 @@ def prepare_input(
     if goal_anchor:
         messages[0] = messages[0].model_copy(
             update={"content": (messages[0].content or "") + "\n\n" + goal_anchor}
+        )
+    if not draft.continuation_token and memory_enabled and binding.get("memoryVersion") == 2:
+        policy = next(f for f in files if f.path == "shared/fragments/memory-policy.md")
+        messages[0] = messages[0].model_copy(
+            update={
+                "content": (messages[0].content or "")
+                + "\n\n"
+                + render(policy.path, policy.body, variables)
+            }
         )
     update: dict = {"messages": messages, "tools": declared}
     if output_schema:
@@ -498,6 +569,8 @@ def prepare_input(
             continuation_extra=continuation_extra,
             required_positions=required_positions,
             organization_position=organization_position,
+            memory_extension_text=extension_text,
+            recall_visible=recall_visible,
             metric_access=tuple(
                 AccessRef(ctx.tenant_id, ctx.workspace_id, key, str(rev))
                 for key, rev in used_sources.items()
@@ -522,6 +595,9 @@ def prepare_input(
         else {i.item_id for i in candidates}
     )
     selected_items = [i for i in candidates if i.item_id in kept]
+    if extension_text and extension_text not in (value.messages[0].content or ""):
+        receipts = [r for r in receipts if r["path"] != extension_path]
+        extension_text = None
     frozen = freeze(
         candidates,
         selected_items,
@@ -611,7 +687,7 @@ def prepare_input(
                     else "L3-L5"
                 )
             )
-    return PreparedContext(value, receipt, selections, transforms)
+    return PreparedContext(value, receipt, selections, transforms, extension_text)
 
 
 def require_tool_bindings(tx, run_id, trusted, tool_names):
