@@ -34,16 +34,14 @@
 
 ## 核心文档目录
 
-[第 33 课 · 分层记忆抽取与存储架构](docs/guides/lessons/lesson-33.md) · 起点 `lesson-32-checkpoint-20261209-r2` · 目标 `lesson-33-checkpoint-20261210`。
-
-### 1. 学员上手与逐课跟随指南（总—分结构）
+### 1. 学员上手与逐课跟随指南
 
 | 入口         | 文档                                                                               | 解决的问题与适用时机                                                                                                                     |
 | ------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| **总指南**   | [学员逐课跟随开发总指南](docs/guides/README.md)                                    | 厘清官网 / `mai-specs/` / 老师源码分工、两种跟随方案（完整 SDD / 复用 SDD 直接实现）、跨 Tag 分库铁律与**第 15～31 课独立手册总索引**    |
+| **总指南**   | [学员逐课跟随开发总指南](docs/guides/README.md)                                    | 选择跟练方式、查找各课资料，了解切换检查点时如何配置独立数据库                                                                           |
 | **前置 1**   | [第 14 课前完整环境搭建与系统跑通指南](docs/guides/pre-lesson-14-setup.md)         | 首次从空白环境配齐工具链、`.env` 安全密钥、PostgreSQL 应用库与 111,055 单零售库、模型接入及本地 Langfuse，跑通 `compass/L14-complete`    |
 | **前置 2**   | [模型供应商接入、路由与成本控制实战指南](docs/guides/model-providers.md)           | DeepSeek / OpenAI / 阿里云百炼 / OpenRouter / 兼容网关接入配方、自动路由、`text-embedding-3-small` 向量配置与全程 Token 成本控制         |
-| **分课手册** | [第 15～31 课逐课独立跟随手册](docs/guides/README.md#五第-1531-课独立跟随手册索引) | **每课 1 篇独立文档**（`docs/guides/lessons/lesson-15.md` ～ `lesson-31.md`），按序包含该课分支、`.env`、数据库迁移/SQL、SDD、实现与验收 |
+| **分课手册** | [第 15～33 课逐课独立跟随手册](docs/guides/README.md#五第-1533-课独立跟随手册索引) | **每课 1 篇独立文档**（`docs/guides/lessons/lesson-15.md` ～ `lesson-33.md`），按序包含该课分支、`.env`、数据库迁移/SQL、SDD、实现与验收 |
 
 ### 2. 数据初始化与单课运行说明
 
@@ -61,18 +59,18 @@
 
 ### 3. 工程规范、数据库与架构决策
 
-| 文档                                                                    | 职责说明                                                                                                                                                                                                                              |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [项目协作规则（AGENTS.md）](AGENTS.md)                                  | 仓库长期约束、架构边界、工程约定与变更验证门禁                                                                                                                                                                                        |
-| [工程文档总索引](docs/README.md)                                        | `docs/` 目录下全部指南、规范与记录汇总                                                                                                                                                                                                |
-| [数据所有权与 SQL 迁移规范](docs/database-migrations.md)                | 跨 app 数据归属、完整/增量 SQL 与恢复规范（另见 [Web 主库](apps/web/db/main/README.md) · [Agent 主库](apps/agent/db/main/README.md)）                                                                                                 |
-| [Compass UI 样式规范](docs/ui-style-guide.md)                           | 设计变量、通用组件、执行时间线与技术方案离线 HTML 阅读版规范                                                                                                                                                                          |
-| [编码规范与格式化](docs/coding-style.md)                                | ESLint、Prettier、Ruff、Pyright 与编辑器保存动作约定                                                                                                                                                                                  |
-| [提示词格式约定](docs/prompt-format.md)                                 | PromptOps Markdown / JSON 资产格式约束                                                                                                                                                                                                |
-| [Agent 局部开发规则](apps/agent/AGENTS.md)                              | Agent 工具 ACI 契约、目录分层与 `runtime/` / `harness/` 隔离约束（另见 [工具目录规范](apps/agent/src/compass_agent/tools/README.md)）                                                                                                 |
-| [临时演示（Showcase）规范](examples/showcases/README.md)                | 课堂案例专属能力的目录隔离、准入与退出约束                                                                                                                                                                                            |
-| 架构决策记录（ADR）                                                     | [0001 Workspace](docs/adr/0001-workspace.md) · [0002 Agent 执行内核](docs/adr/0002-agent-execution-kernel.md) · [0003 工具与沙箱](docs/adr/0003-tool-sandbox.md) · [0005 生产调度与多副本](docs/adr/0005-production-run-scheduler.md) |
-| [本机容器部署说明](deploy/README.md) · [验证记录](docs/verification.md) | Docker Compose 全栈部署入口、端口与历史基线验证记录                                                                                                                                                                                   |
+| 文档                                                                    | 职责说明                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [项目协作规则（AGENTS.md）](AGENTS.md)                                  | 仓库长期约束、架构边界、工程约定与变更验证门禁                                                                                                                                                                                            |
+| [工程文档总索引](docs/README.md)                                        | `docs/` 目录下全部指南、规范与记录汇总                                                                                                                                                                                                    |
+| [数据所有权与 SQL 迁移规范](docs/database-migrations.md)                | 跨 app 数据归属、完整/增量 SQL 与恢复规范（另见 [Web 主库](apps/web/db/main/README.md) · [Agent 主库](apps/agent/db/main/README.md) · [Memory 主库](apps/memory/db/main/README.md) · [MCP 网关主库](apps/mcp-gateway/db/main/README.md)） |
+| [Compass UI 样式规范](docs/ui-style-guide.md)                           | 设计变量、通用组件、执行时间线与技术方案离线 HTML 阅读版规范                                                                                                                                                                              |
+| [编码规范与格式化](docs/coding-style.md)                                | ESLint、Prettier、Ruff、Pyright 与编辑器保存动作约定                                                                                                                                                                                      |
+| [提示词格式约定](docs/prompt-format.md)                                 | PromptOps Markdown / JSON 资产格式约束                                                                                                                                                                                                    |
+| [Agent 局部开发规则](apps/agent/AGENTS.md)                              | Agent 工具 ACI 契约、目录分层与 `runtime/` / `harness/` 隔离约束（另见 [工具目录规范](apps/agent/src/compass_agent/tools/README.md)）                                                                                                     |
+| [临时演示（Showcase）规范](examples/showcases/README.md)                | 课堂案例专属能力的目录隔离、准入与退出约束                                                                                                                                                                                                |
+| 架构决策记录（ADR）                                                     | [0001 Workspace](docs/adr/0001-workspace.md) · [0002 Agent 执行内核](docs/adr/0002-agent-execution-kernel.md) · [0003 工具与沙箱](docs/adr/0003-tool-sandbox.md) · [0005 生产调度与多副本](docs/adr/0005-production-run-scheduler.md)     |
+| [本机容器部署说明](deploy/README.md) · [验证记录](docs/verification.md) | Docker Compose 全栈部署入口、端口与历史基线验证记录                                                                                                                                                                                       |
 
 ### 4. SDD 规格工作区与产品设计源
 
@@ -85,17 +83,17 @@
 ## 课程实战演进进度
 
 <p align="center">
-  <img src="docs/assets/readme/course-progress.svg" alt="Compass 实战课程演进进度：已交付 21 / 33 课（64%）" width="100%" />
+  <img src="docs/assets/readme/course-progress.svg" alt="Compass 实战课程演进进度：第 11～43 课已交付 23 / 33 课（70%）" width="100%" />
 </p>
 
-| 篇目与课次                 | 交付进度            | 核心能力                                                                              | 远端检查点 / 跟练入口                                                                                                                                 |
-| -------------------------- | ------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **前置基座（M0）**         | `██████████` `100%` | 双语言 Monorepo、Web 管理基座与 M0 验证链路                                           | [`v0.0.1`](https://github.com/shanggqm/compass/releases/tag/v0.0.1)                                                                                   |
-| **第四篇（L11～L14）**     | `██████████` `4/4`  | LLM Runtime、多模型路由、可靠执行、Langfuse 可观测                                    | `compass/L14-complete` · [L14 前搭建指南](docs/guides/pre-lesson-14-setup.md)                                                                         |
-| **第五篇（L15～L20）**     | `██████████` `6/6`  | ReAct 执行内核、Todo、Workflow、Sandbox、HITL、多副本调度                             | [L15～L20 独立手册](docs/guides/README.md#第五篇agent-核心与运行系统第-1520-课)                                                                       |
-| **第六篇（L21～L26）**     | `██████████` `6/6`  | Context Runtime / PromptOps、经营语义、RAG、压缩、长任务、ContextOps                  | `lesson-23` ～ `lesson-26` · [L21～L26 独立手册](docs/guides/README.md#第六篇context语义与证据第-2126-课)                                             |
-| **第七篇（L27～L31）**     | `██████████` `5/5`  | 20 工具 ACI 重构、插件市场与 Tool Search、渐进 Skill、自进化看板、MCP 网关与 MCP Apps | `lesson-27` ～ `lesson-31-checkpoint-20261206` · [L27～L31 独立手册](docs/guides/README.md#第七篇工具治理插件生态与场景-skill第-2731-课)              |
-| **第八～十篇（L32～L43）** | `█░░░░░░░░░` `2/12` | Memory 长期记忆（L32～L35）、EvalOps 受控发布（L36～L40）、系统集成演示（L41～L43）   | [L32 分层记忆验收](mai-specs/964-lesson-32-memory-layered-architecture/test/TEST_PLAN.md) · [课程任务地图](https://shanggqm.github.io/compass/course) |
+| 篇目与课次                 | 交付进度            | 核心能力                                                                              | 远端检查点 / 跟练入口                                                                                                           |
+| -------------------------- | ------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **前置基座（M0）**         | `██████████` `100%` | 双语言 Monorepo、Web 管理基座与 M0 验证链路                                           | [`v0.0.1`](https://github.com/shanggqm/compass/releases/tag/v0.0.1)                                                             |
+| **第四篇（L11～L14）**     | `██████████` `4/4`  | LLM Runtime、多模型路由、可靠执行、Langfuse 可观测                                    | `compass/L14-complete` · [L14 前搭建指南](docs/guides/pre-lesson-14-setup.md)                                                   |
+| **第五篇（L15～L20）**     | `██████████` `6/6`  | ReAct 执行内核、Todo、Workflow、Sandbox、HITL、多副本调度                             | [L15～L20 独立手册](docs/guides/README.md#第五篇agent-核心与运行系统第-1520-课)                                                 |
+| **第六篇（L21～L26）**     | `██████████` `6/6`  | Context Runtime / PromptOps、经营语义、RAG、压缩、长任务、ContextOps                  | [L21～L26 独立手册](docs/guides/README.md#第六篇context语义与证据第-2126-课)                                                    |
+| **第七篇（L27～L31）**     | `██████████` `5/5`  | 20 工具 ACI 重构、插件市场与 Tool Search、渐进 Skill、自进化看板、MCP 网关与 MCP Apps | [L27～L31 独立手册](docs/guides/README.md#第七篇工具治理插件生态与场景-skill第-2731-课)                                         |
+| **第八～十篇（L32～L43）** | `██░░░░░░░░` `2/12` | Memory 长期记忆（L32～L35）、EvalOps 受控发布（L36～L40）、系统集成演示（L41～L43）   | [L32～L33 独立手册](docs/guides/README.md#第八篇记忆系统第-32-课起) · [课程任务地图](https://shanggqm.github.io/compass/course) |
 
 ---
 
@@ -115,28 +113,39 @@
 
 > 如从 `compass/L14-complete` 历史检查点起步，该节点尚未引入 `pnpm start`，日常启动使用 `pnpm dev`，完整步骤见 [第 14 课前完整环境搭建与系统跑通指南](docs/guides/pre-lesson-14-setup.md)。
 
-### 日常一键启停（当前主干 / L20+）
+### 日常一键启停（当前主干）
 
 完成首次初始化后，日常只需以下命令：
 
 ```bash
-pnpm start                 # 启动 Web、两副本 Agent、Scheduler、Home、Memory、MCP Gateway 及 PG/Redis/Sandbox
+pnpm start                 # 启动 Web、Agent（默认两副本）、Home、Memory、MCP Gateway 及 PG/Redis/Sandbox
 pnpm start --langfuse      # 同时启动本地 Langfuse 并开启应用观测
 pnpm stop                  # 停止受管应用与依赖容器，保留全部数据卷
 pnpm restart               # 清理应用端口占用并重启全部服务（默认不启 Langfuse）
 pnpm restart -- --langfuse # 重启并启用 Langfuse
 ```
 
-Docker API 不可用时，`pnpm start` 会尝试自动拉起 Docker Desktop 并轮询等待就绪（每次最多 120 秒），自动加载根 `.env` 与 `work/sandbox/local.env` 并执行 Web、Agent、Memory 和 MCP 网关迁移；`Ctrl+C` 停止应用进程并保留容器与数据卷。
+配置 `COMPASS_SCHEDULER_DATABASE_URL` 和 `COMPASS_SCHEDULER_TOKEN` 后，启动器也会运行 Scheduler。Docker API 不可用时，`pnpm start` 会尝试自动拉起 Docker Desktop 并轮询等待就绪（每次最多 120 秒），自动加载根 `.env` 与 `work/sandbox/local.env` 并执行 Web、Agent、Memory 和 MCP 网关迁移；`Ctrl+C` 停止应用进程并保留容器与数据卷。
 
 ### 首次安装初始化
 
-从 Compass 根目录执行（`.env` 中务必按 [前置环境指南](docs/guides/pre-lesson-14-setup.md#32-必须手动生成的两项安全密钥关键) 生成并填写 `COMPASS_AGENT_SERVICE_TOKEN`、`COMPASS_MODEL_ENCRYPTION_KEY` 与 `COMPASS_RUNTIME_STATE_KEY`）：
+从 Compass 根目录准备环境：
 
 ```bash
 cp -n .env.example .env
 pnpm install --frozen-lockfile
 pnpm setup
+```
+
+按[前置环境指南](docs/guides/pre-lesson-14-setup.md#32-必须手动生成的两项安全密钥关键)生成服务令牌和模型加密密钥，分别填入根 `.env` 的 `COMPASS_AGENT_SERVICE_TOKEN` 和 `COMPASS_MODEL_ENCRYPTION_KEY`。再运行一次下面的命令，将独立生成的密钥填入 `COMPASS_RUNTIME_STATE_KEY` 并备份。
+
+```bash
+uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+初始化数据库、创建管理员并启动服务：
+
+```bash
 pnpm doctor
 pnpm sandbox init
 pnpm db:up
@@ -150,7 +159,7 @@ pnpm db:manage -F web -- create-user --login-name local.admin --display-name 本
 pnpm start
 ```
 
-首次启动完成后，用平台管理员登录 <http://127.0.0.1:8100/login>，进入「**平台管理 → PromptOps**」，预览并导入随包文件，再执行「**整体发布**」生成首个快照 `S001`，即可提交受管分析任务（详见 [0016 提示词发布与运行上下文](apps/agent/db/main/README.md#0016-提示词发布与运行上下文)）。另开终端执行 `pnpm smoke --memory` 验证链路。
+首次启动完成后，用平台管理员登录 <http://127.0.0.1:8100/login>，进入「**平台管理 → PromptOps**」，预览并导入随包文件，再执行「**整体发布**」生成首个快照 `S001`。配置模型供应商及分析任务所需的数据连接后，即可提交受管分析任务（详见 [0016 提示词发布与运行上下文](apps/agent/db/main/README.md#0016-提示词发布与运行上下文)）。另开终端执行 `pnpm smoke --memory` 验证链路。
 
 ### 按应用筛选开发与默认端口
 
@@ -201,7 +210,7 @@ pnpm test:tooling    # 验证短名转发、环境隔离与 Turbo 依赖图
 
 ```bash
 pnpm run deploy        # 构建、迁移、启动并验证全部受管应用
-pnpm run deploy home   # 仅部署指定应用（可选 home / web / agent / memory）
+pnpm run deploy home   # 仅部署指定应用（可选 home / web / agent / memory / mcp-gateway）
 pnpm deploy:status     # 查看容器状态
 pnpm deploy:logs web   # 查看最近日志
 pnpm deploy:down       # 停止整个 Compose 项目，保留数据卷与镜像
@@ -235,7 +244,7 @@ pnpm data:prepare
 | [apps/web](apps/web/README.md)                     | 产品工作台与 BFF、自有主库与迁移、生成类型与运行时校验（端口 `8100`）                |
 | [apps/agent](apps/agent/README.md)                 | Agent Runtime、LLM 路由、工具执行、ContextOps、Skill 加载与 Scheduler（端口 `8102`） |
 | [apps/memory](apps/memory/README.md)               | 跨会话记忆服务（FastAPI、独立 PostgreSQL，端口 `8103`）                              |
-| `apps/mcp-gateway`                                 | 企业级 MCP 工具网关（端口 `8105`，第 31 课在途）                                     |
+| [apps/mcp-gateway](apps/mcp-gateway/README.md)     | MCP 工具网关，负责工具检索、调用授权与审计（端口 `8105`）                            |
 | [packages](packages/README.md)                     | 共享包准入规则（至少两个独立 app 真实消费时提取）                                    |
 | [contracts](contracts/README.md)                   | 从 Agent API DTO 生成的版本化 OpenAPI / JSON Schema                                  |
 | [data](data/README.md)                             | 已验收学员零售数据包、Git LFS 压缩包与初始化说明                                     |
