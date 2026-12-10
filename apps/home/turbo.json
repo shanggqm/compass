@@ -88,11 +88,7 @@
         "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/spec/PRD.md",
         "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/ui-prototype.html",
         "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages.png",
-        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages-detailed.png",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.html",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.md",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.png",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.svg"
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages-detailed.png"
       ],
       "outputs": [
         ".next/**",
@@ -194,11 +190,7 @@
         "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/spec/PRD.md",
         "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/ui-prototype.html",
         "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages.png",
-        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages-detailed.png",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.html",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.md",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.png",
-        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.svg"
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages-detailed.png"
       ],
       "outputs": []
     }
