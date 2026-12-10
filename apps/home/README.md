@@ -117,7 +117,7 @@ Agent 决策权标签页使用 `public/resources/agent-authority-architecture.pn
 
 ## 课程资料维护
 
-“课程资料”栏目位于 `/resources`，左侧按课号（当前包含第二篇 AI Coding 第 07–09 课及第 11–32 课）呈现可折叠的课程树，点击子项后右侧 iframe 加载对应 HTML。阅读地址使用课号和文档 ID，例如 `/resources?lesson=15&doc=technical-design`，支持直接打开、刷新和浏览器前进后退。无课号时默认打开首个已登记课次，已知课号下省略或填错文档 ID 时打开该课首份文档。索引真源为 [lesson-resources.json](src/lib/lesson-resources.json)，每课的 `artifacts` 数组可登记多个 HTML 产物；每项记录稳定 ID、展示标题、Compass 根目录下的源路径和访问地址，需要附带静态图片等依赖时可通过 `assets` 数组同步分发。
+“课程资料”栏目位于 `/resources`，左侧按课号（当前包含第二篇 AI Coding 第 07–09 课及第 11–34 课）呈现可折叠的课程树，点击子项后右侧 iframe 加载对应 HTML。阅读地址使用课号和文档 ID，例如 `/resources?lesson=15&doc=technical-design`，支持直接打开、刷新和浏览器前进后退。无课号时默认打开首个已登记课次，已知课号下省略或填错文档 ID 时打开该课首份文档。索引真源为 [lesson-resources.json](src/lib/lesson-resources.json)，每课的 `artifacts` 数组可登记多个 HTML 产物；每项记录稳定 ID、展示标题、Compass 根目录下的源路径和访问地址，需要附带静态图片等依赖时可通过 `assets` 数组同步分发。
 
 第二篇 AI Coding 篇的 HTML 资产统一保存在 `docs/assets/ai-coding/`，包括第 07 课「企业级 AI Coding 之法」（方法论导航、SDD、CE、Verify、Skill）、第 08 课「企业级 AI Coding 之术」（实战经验导航与 6 个专题及主题配图）和第 09 课「企业级 AI Coding 之器」（五种 SDD 脚手架日常开发流程对比）；分发脚本按源路径解析嵌套相对链接（如 `../index.html`、`../ce/method.html`），并移除未发布的相对 Markdown 链接。
 
@@ -147,3 +147,14 @@ node apps/home/scripts/lesson-resources.mjs --lesson 24
 第 28 课「轻量插件市场、云端 MCP 接入与 Tool Search」提供[技术方案](/resources?lesson=28&doc=technical-design)，阅读页附 Markdown 下载；可通过 `node apps/home/scripts/lesson-resources.mjs --lesson 28` 单课刷新。
 
 第 32 课「Memory 分层架构与独立服务边界」提供[技术方案（Walking Skeleton）](/resources?lesson=32&doc=technical-design)，阅读页附 Markdown 下载；分发脚本自动同步 `mai-specs/_design/` 至 `public/resources/_design/`，可通过 `node apps/home/scripts/lesson-resources.mjs --lesson 32` 单课刷新。
+
+第 33 课「分层记忆抽取与存储架构」收录[技术方案](/resources?lesson=33&doc=technical-design)、[分层记忆体系与抽取规范](/resources?lesson=33&doc=memory-taxonomy)、[个人记忆产品设计](/resources?lesson=33&doc=product-design)和[交互原型](/resources?lesson=33&doc=ui-prototype)。前三项附 Markdown 原稿。技术方案和抽取规范页头可分别展开[架构总览图](/resources/lessons/33/compass-memory-four-stages.png)和[实现详图](/resources/lessons/33/compass-memory-four-stages-detailed.png)。下载的 HTML 内含图表与样式，原型使用本地演示数据。
+
+第 33 课的编辑源保存在 [Feature 963](../../mai-specs/963-lesson-33-memory-write-pipeline/BRIEF.md)。更新原稿后，在 Compass 根目录运行：
+
+```sh
+node mai-specs/963-lesson-33-memory-write-pipeline/design/document/render.mjs
+node apps/home/scripts/lesson-resources.mjs --lesson 33
+```
+
+第 34 课「多源记忆的自适应检索与应用」提供[技术方案](/resources?lesson=34&doc=technical-design)，阅读页附 Markdown 下载与完整架构图（[PNG](/resources/lessons/34/architecture-complete.png)、[SVG](/resources/lessons/34/architecture-complete.svg)）；分发脚本自动同步 `mai-specs/_design/` 至 `public/resources/_design/`，可通过 `node apps/home/scripts/lesson-resources.mjs --lesson 34` 单课刷新。

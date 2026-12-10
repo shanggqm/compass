@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRight, FileText, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -58,6 +58,11 @@ export function ResourceReader() {
   );
   const [navigationPreference, setNavigationPreference] = useState<boolean>();
   const navigationOpen = navigationPreference ?? !(narrow && selectedLesson);
+  const currentBranch = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (navigationOpen && selectedLesson)
+      currentBranch.current?.scrollIntoView({ block: "nearest" });
+  }, [navigationOpen, selectedLesson]);
 
   const navigate = useCallback((href: string) => {
     if (window.location.search !== href || window.location.hash) {
@@ -110,7 +115,12 @@ export function ResourceReader() {
         <h1>课程资料</h1>
         <nav aria-label="课程资料树">
           {lessons.map((lesson) => (
-            <details key={lesson.number} open className={styles.branch}>
+            <details
+              key={lesson.number}
+              ref={lesson === selectedLesson ? currentBranch : undefined}
+              open
+              className={styles.branch}
+            >
               <summary>
                 <ChevronRight size={15} className={styles.chevron} />
                 <span className={styles.lessonNumber}>第 {lesson.number} 课</span>

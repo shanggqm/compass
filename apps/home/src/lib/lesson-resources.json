@@ -553,5 +553,85 @@
         }
       }
     ]
+  },
+  {
+    "number": 33,
+    "title": "分层记忆抽取与存储架构",
+    "description": "个人记忆的分类、双轨抽取、冲突更新与分层存储，附课堂实操结果和交互原型。",
+    "artifacts": [
+      {
+        "id": "technical-design",
+        "title": "分层记忆抽取与存储架构 · 技术方案",
+        "source": "mai-specs/963-lesson-33-memory-write-pipeline/design/document/technical-design.html",
+        "href": "/resources/lessons/33/technical-design.html",
+        "markdown": {
+          "source": "mai-specs/963-lesson-33-memory-write-pipeline/design/TECH_DESIGN.md",
+          "href": "/resources/lessons/33/technical-design.md"
+        }
+      },
+      {
+        "id": "memory-taxonomy",
+        "title": "分层记忆体系与抽取规范",
+        "source": "mai-specs/963-lesson-33-memory-write-pipeline/design/document/memory-taxonomy.html",
+        "href": "/resources/lessons/33/memory-taxonomy.html",
+        "markdown": {
+          "source": "mai-specs/963-lesson-33-memory-write-pipeline/spec/MEMORY_TAXONOMY.md",
+          "href": "/resources/lessons/33/memory-taxonomy.md"
+        }
+      },
+      {
+        "id": "product-design",
+        "title": "个人记忆写入与管理 · 产品设计",
+        "source": "mai-specs/963-lesson-33-memory-write-pipeline/design/document/product-design.html",
+        "href": "/resources/lessons/33/product-design.html",
+        "markdown": {
+          "source": "mai-specs/963-lesson-33-memory-write-pipeline/spec/PRD.md",
+          "href": "/resources/lessons/33/product-design.md"
+        }
+      },
+      {
+        "id": "ui-prototype",
+        "title": "我的记忆与 Chat 写入回执 · 交互原型",
+        "source": "mai-specs/963-lesson-33-memory-write-pipeline/design/document/ui-prototype.html",
+        "href": "/resources/lessons/33/ui-prototype.html"
+      }
+    ],
+    "assets": [
+      {
+        "source": "mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages.png",
+        "href": "/resources/lessons/33/compass-memory-four-stages.png"
+      },
+      {
+        "source": "mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages-detailed.png",
+        "href": "/resources/lessons/33/compass-memory-four-stages-detailed.png"
+      }
+    ]
+  },
+  {
+    "number": 34,
+    "title": "多源记忆的自适应检索与应用",
+    "description": "Agentic Search 主导检索决策、Workflow Search 下沉为复合工具、Runtime 负责确定性基础供给与治理：收敛路径 A 预加载，开放极简三工具与 1024 维 HNSW + FTS + 标签 RRF 混合重排，建立记忆应用层三处约束与四层权威边界，配套 10 Case A/B 对比评测。",
+    "artifacts": [
+      {
+        "id": "technical-design",
+        "title": "多源记忆的自适应检索与应用 · 技术方案",
+        "source": "mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.html",
+        "href": "/resources/lessons/34/technical-design.html",
+        "markdown": {
+          "source": "mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.md",
+          "href": "/resources/lessons/34/technical-design.md"
+        }
+      }
+    ],
+    "assets": [
+      {
+        "source": "mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.png",
+        "href": "/resources/lessons/34/architecture-complete.png"
+      },
+      {
+        "source": "mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.svg",
+        "href": "/resources/lessons/34/architecture-complete.svg"
+      }
+    ]
   }
 ]

@@ -3,7 +3,9 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import cast
+from uuid import uuid5
 
 from compass_agent.data_connections.transport import AuthorizedDatabaseBinding
 from compass_agent.schemas import (
@@ -79,6 +81,48 @@ def registration(
 ) -> RegisteredTool:
     indices: dict[object, int] = {}
 
+    def start_event(args, context):
+        index = indices.get(context.step_id, 0) + 1
+        indices[context.step_id] = index
+        key = {"stepId": str(context.step_id), "toolCallId": context.call_id, "toolIndex": index}
+        raw = json_bytes(args)
+        emit(
+            ToolStarted(
+                type="tool.started",
+                payload=ToolStartedPayload(
+                    **key,
+                    toolKind="database_query",
+                    params=None,
+                    inputPreview=raw.decode()
+                    if len(raw) <= RUN_STREAM_LIMITS["toolInputBytes"]
+                    else None,
+                ),
+            )
+        )
+        return key
+
+    def branch_context(context, index):
+        call_id = f"{context.call_id}:{index}"
+        # Keep already recorded checkpoint keys while accepting full-length model IDs.
+        if len(call_id) > 200:
+            call_id = str(uuid5(context.step_id, call_id))
+        return replace(context, call_id=call_id)
+
+    def finish_event(key, preview, row_count=0, error=None):
+        if len(preview.encode()) > RUN_STREAM_LIMITS["toolResultBytes"]:
+            preview = bounded_preview(preview)
+        if error is not None:
+            payload = ToolFailedPayload(
+                **key, status="error", errorCode=error, resultPreview=preview
+            )
+        elif row_count:
+            payload = ToolSucceededPayload(
+                **key, status="ok", rowCount=row_count, resultPreview=preview
+            )
+        else:
+            payload = ToolEmptyPayload(**key, status="empty", rowCount=0, resultPreview=preview)
+        emit(ToolFinished(type="tool.finished", payload=payload))
+
     def authorize(args, context):
         DATABASE_ACTION.validate_python(args)
         if any(
@@ -86,7 +130,7 @@ def registration(
         ):
             raise ToolRejected("tool_scope_denied")
 
-    async def execute(args, context, *, yield_boundary: bool = True):
+    async def execute(args, context, *, connection_branch: bool = False):
         from compass_agent.execution_context import current_execution
 
         journal = current_execution.get()
@@ -159,29 +203,42 @@ def registration(
         if isinstance(action, ReadSql) and not action.connection_id:
             relations = query_relations(action.sql)
             if is_metadata(relations) and len(allowed_bindings) > 1:
-                # Each branch is reauthorized and recorded under its connection-qualified call ID.
-                from dataclasses import replace
-
+                # One public model call, with a private authorization and checkpoint per connection.
+                key = start_event(args, context)
                 receipts = await asyncio.gather(
                     *(
                         execute(
                             {**args, "connectionId": str(b.connection_id or b.workspace_id)},
-                            replace(context, call_id=f"{context.call_id}:{i}"),
-                            yield_boundary=False,
+                            branch_context(context, i),
+                            connection_branch=True,
                         )
                         for i, b in enumerate(allowed_bindings)
                     )
                 )
+                success = all(receipt.status == "ok" for receipt in receipts)
+                combined = {
+                    "connections": [
+                        {"name": b.name, "result": receipt.payload}
+                        for b, receipt in zip(allowed_bindings, receipts, strict=True)
+                    ]
+                }
+                rows = sum(
+                    receipt.context_result["returnedCount"]
+                    if receipt.context_result
+                    else len(cast(dict, receipt.payload).get("rows", []))
+                    for receipt in receipts
+                )
+                finish_event(
+                    key,
+                    json_bytes(combined).decode(),
+                    rows,
+                    None if success else "database_query_failed",
+                )
                 return ExecutionReceipt(
                     context.call_id,
-                    "ok" if all(receipt.status == "ok" for receipt in receipts) else "error",
+                    "ok" if success else "error",
                     "confirmed",
-                    {
-                        "connections": [
-                            {"name": b.name, "result": receipt.payload}
-                            for b, receipt in zip(allowed_bindings, receipts, strict=True)
-                        ]
-                    },
+                    combined,
                     source_deps=tuple(
                         ref for receipt in receipts for ref in receipt.source_deps or ()
                     ),
@@ -212,28 +269,15 @@ def registration(
                 arguments=json_bytes(args).decode(),
             ),
         )
-        index = indices.get(context.step_id, 0) + 1
-        indices[context.step_id] = index
-        common = {"stepId": str(context.step_id), "toolCallId": context.call_id, "toolIndex": index}
-        emit(
-            ToolStarted(
-                type="tool.started",
-                payload=ToolStartedPayload(
-                    **common,
-                    toolKind="database_query",
-                    params=None,
-                    inputPreview=call.function.arguments,
-                ),
-            )
-        )
+        key = None if connection_branch else start_event(args, context)
         result = await context.control.perform(
             lambda: (
                 query(call, binding, context.control)
                 if query
                 else (
-                    query_database(call, binding, context.control)
-                    if yield_boundary
-                    else query_database(call, binding, context.control, yield_boundary=False)
+                    query_database(call, binding, context.control, yield_boundary=False)
+                    if connection_branch
+                    else query_database(call, binding, context.control)
                 )
             ),
             timeout_s=12,
@@ -255,22 +299,17 @@ def registration(
                     ),
                     supportedFunctions=sorted(_FUNCTIONS),
                 )
-            emit(
-                ToolFinished(
-                    type="tool.finished",
-                    payload=ToolFailedPayload(
-                        **common,
-                        status="error",
-                        errorCode=cast(
-                            RunToolError,
-                            "database_query_failed"
-                            if isinstance(result, ActionableToolError)
-                            else result,
-                        ),
-                        resultPreview=json_bytes(failure).decode(),
+            if key:
+                finish_event(
+                    key,
+                    json_bytes(failure).decode(),
+                    error=cast(
+                        RunToolError,
+                        "database_query_failed"
+                        if isinstance(result, ActionableToolError)
+                        else result,
                     ),
                 )
-            )
             return ExecutionReceipt(context.call_id, "error", "confirmed", failure)
         payload = json.loads(result.observation())
         from compass_agent.context_runtime.source_access import record_source
@@ -338,24 +377,14 @@ def registration(
         manifest = result.context_result
         if manifest is not None and journal and journal.context_results:
             payload = journal.context_results.files.receipt(manifest, metadata=payload)
-        preview = (
-            json_bytes(payload).decode()
-            if manifest
-            else result.observation(include_result_id=False)
-        )
-        if len(preview.encode()) > RUN_STREAM_LIMITS["toolResultBytes"]:
-            preview = bounded_preview(preview)
-        payload_event = (
-            ToolSucceededPayload(
-                **common,
-                status="ok",
-                rowCount=manifest["returnedCount"] if manifest else len(result.rows),
-                resultPreview=preview,
+        if key:
+            finish_event(
+                key,
+                json_bytes(payload).decode()
+                if manifest
+                else result.observation(include_result_id=False),
+                manifest["returnedCount"] if manifest else len(result.rows),
             )
-            if (manifest["returnedCount"] if manifest else len(result.rows))
-            else ToolEmptyPayload(**common, status="empty", rowCount=0, resultPreview=preview)
-        )
-        emit(ToolFinished(type="tool.finished", payload=payload_event))
         return ExecutionReceipt(
             context.call_id,
             "ok",

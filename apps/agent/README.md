@@ -210,7 +210,7 @@ Agent/main 0021 后，生产入口 `tools/sandbox/shared.py` 按 tenant/workspac
 
 ## 第 32 课跨会话记忆
 
-Agent 从本库的会话消息构建近期提问窗口，通过 `MEMORY_API_URL` 和 `COMPASS_MEMORY_INTERNAL_TOKEN` 访问[独立 Memory 服务](../memory/README.md)。用户可在普通 Chat 显式保存偏好、记录带有效期的业务例外或要求遗忘。保存默认为个人可见。显式要求共享给团队时，Chat 会展示本条记忆的正文和范围，用户确认后同一工作区成员才可读取。普通记忆只对本人可见。明确要求团队共享时，主对话会展示这条记忆的正文和标签，用户逐条确认后同事才能读取。按关键词遗忘时仅匹配当前用户创建的生效记忆，多项同词需先明确目标。新会话会预加载生效中的偏好和例外；分析场景还可调用 `memory_search`。记忆依赖超时后，分析使用其余可用上下文继续。
+Agent 从本库的会话消息构建近期提问窗口，通过 `MEMORY_API_URL` 和 `COMPASS_MEMORY_INTERNAL_TOKEN` 访问[独立 Memory 服务](../memory/README.md)。用户可在普通 Chat 显式保存偏好、记录带有效期的业务例外或要求遗忘。新增记忆保存在当前租户、工作区和用户的个人范围内。按关键词遗忘时仅匹配当前用户创建的生效记忆，多项同词需先明确目标。新会话会预加载生效中的偏好和例外；分析场景还可调用 `memory_search`。记忆依赖超时后，分析使用其余可用上下文继续。
 
 新安装在 PromptOps 导入随包资产并整体发布。已有发布库升级时，先备份 Agent 库并停止该库的 Agent 副本与 Scheduler，待执行租约释放，从根目录运行以下命令。第一条预览，第二条备份提示词、同步新声明并允许服务按新版策略注册。已有在线修改如发生冲突，先在 PromptOps 合并对应资产。
 
@@ -220,3 +220,11 @@ uv run --env-file .env --locked python -m compass_agent.promptops.sync --apply -
 ```
 
 启动后打开新会话。新 Run 固定当前发布中的 `shared/fragments/memory-policy.md` 和三个 `tools/memory_*.json`；旧 Run 继续使用自己的发布快照。
+
+## 第 33 课可信记忆写入与演化
+
+已完成并通过验证的个人 Chat 和 Goal 可在终态发布后，由 Flash 模型按意图与实际查询结果提炼记忆。每个 Run 最多补录一条用户明确表达的偏好或别名，以及一条有日期和查询依据的归因。简单业务问答、拒绝、转交和澄清跳过提炼。来源及提炼时间可在 Web 的「我的记忆」查看。
+
+`COMPASS_MEMORY_ASYNC_EXTRACT_ENABLED` 控制服务级启停，`COMPASS_MEMORY_EXTRACT_MIN_CONFIDENCE` 缺省 0.85，`COMPASS_MEMORY_EXTRACT_MAX_ITEMS` 缺省 2。个人开关由 Memory 保存。终态事务同时登记后台任务及来源回执 ID，后台消费者按 90 秒租约领取，在使用历史查询结果前重验权限。进程停止后其他实例可以补领，每个 Run 共尝试至多三次。升级已有 PromptOps 发布库时沿用上一节的预览与同步步骤，新发布包括提炼提示词、记忆工具说明及分析首页四道第 33 课题卡。
+
+后两张题卡分别需要华东分渠道的收入、退款、成本，以及所有获准区域的同口径明细。验收使用单独授权的零售教学只读财务连接。验收用 Pro 做财务分析，Flash 提炼归因，两张财务题卡的数据取自[教学财务渠道月报](../../examples/showcases/lesson-33-memory-write-pipeline/README.md)。成本权限不足时，保留缺失说明；可在具备相应权限的教学工作区重跑。

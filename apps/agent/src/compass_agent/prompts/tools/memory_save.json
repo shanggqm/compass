@@ -2,12 +2,12 @@
   "type": "function",
   "function": {
     "name": "memory_save",
-    "description": "- 用户明确要求跨会话记住信息时调用。每条保存一个独立事实，默认使用 user。用户明确要求团队共享时选择 workspace，用户在确认卡批准后同事可读。按成功回执的 scope_level 告知实际可见范围。",
+    "description": "- 用户明确要求跨会话记住或变更个人偏好、别名、业务例外时调用。每条只保存一个独立事实。修订已知个人记忆时填写原记录的 replaces_id，沿用原偏好事项的 topic 标签，由服务保留旧版本以便撤销。",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "content": {
-          "description": "精炼的一条偏好、例外或经验，至多 500 字。",
+          "description": "精炼的一条偏好、例外或经验，保留用户给出的时间范围，至多 500 字。",
           "maxLength": 500,
           "minLength": 1,
           "type": "string"
@@ -25,8 +25,8 @@
           "type": "string"
         },
         "scope_level": {
-          "description": "默认为个人 user；仅在用户明确要求工作区共享时选择 workspace。",
-          "enum": ["user", "workspace"],
+          "description": "选择 user，记忆保存在当前用户的个人列表。",
+          "enum": ["user"],
           "type": "string"
         },
         "valid_days": {
@@ -41,7 +41,12 @@
           },
           "maxItems": 8,
           "type": "array",
-          "description": "至多八个关联实体或业务域关键词。"
+          "description": "关联主题或实体，使用 prefix:value 格式，至多八个。偏好使用 topic:具体偏好事项；修订时沿用。"
+        },
+        "replaces_id": {
+          "type": "string",
+          "maxLength": 36,
+          "description": "明确替代一条已有记忆时，填写从个人记忆读取的原记录 UUID。"
         }
       },
       "required": ["content", "memory_type", "scope_level"],

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -211,6 +212,81 @@ async def test_parallel_builtin_run_preserves_start_sequence_and_model_result_or
         for message in models.requests[-1][1].messages
         if message.role == "tool"
     ] == ["slow", "fast"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("metadata_status", ["ok", "empty", "error"])
+async def test_metadata_across_three_connections_counts_as_one_model_tool(
+    monkeypatch, metadata_status
+):
+    connections = tuple(
+        replace(binding(), connection_id=uuid4(), name=f"source-{i}") for i in range(3)
+    )
+    catalog_id = "m" * 200 if metadata_status == "ok" else "catalog"
+    executed = []
+
+    async def query(tool_call, connection, control):
+        executed.append((tool_call.id, connection.name))
+        if "information_schema" in tool_call.function.arguments:
+            if metadata_status == "error" and connection == connections[1]:
+                return "database_query_failed"
+            if metadata_status == "empty":
+                return DatabaseResult(str(uuid4()), (), (), False)
+        return DatabaseResult(str(uuid4()), ("name",), ((connection.name,),), False)
+
+    async def provider(trusted, control, emit):
+        return (database_registration(connections, emit=emit, query=query),)
+
+    async def route(allowed, sql, control):
+        assert tuple(allowed) == connections
+        return connections[0]
+
+    monkeypatch.setattr("compass_agent.tools.builtin.database_query.handler.route_binding", route)
+    calls = tuple(
+        call("database_query", identity, json.dumps({"op": "query", "sql": sql}))
+        for identity, sql in (
+            (catalog_id, "SELECT table_name FROM information_schema.tables"),
+            ("first", "SELECT value FROM public.first_table"),
+            ("second", "SELECT value FROM public.second_table"),
+        )
+    )
+    models = FakeModels(
+        [
+            model_result(tool_calls=calls, token="first", finish="tool_calls"),
+            model_result(text="查询完成。"),
+        ]
+    )
+    executor = RunService(
+        cast(Any, models),
+        cast(Any, FakeRouting(selected_route())),
+        tools_provider=provider,
+        tool_loader=ToolLoader(policy=ToolBatchPolicy(mode="parallel", failure_mode="continue")),
+        definition=compass_definition(),
+    )
+    events = []
+    result = await executor.run(
+        run_command(), CHAT, RunRegistry().register(OwnerKey.from_context(CHAT)), events.append
+    )
+    assert result.status == "completed", result
+    assert len(executed) == len({call_id for call_id, _ in executed}) == 5
+    assert ("first", "source-0") in executed and ("second", "source-0") in executed
+    branches = [(call_id, name) for call_id, name in executed if call_id not in {"first", "second"}]
+    assert {name for _, name in branches} == {connection.name for connection in connections}
+    if metadata_status != "ok":
+        assert {call_id for call_id, _ in branches} == {"catalog:0", "catalog:1", "catalog:2"}
+    starts = [event.payload for event in events if event.type == "tool.started"]
+    ends = [event.payload for event in events if event.type == "tool.finished"]
+    assert [event.tool_index for event in starts] == [1, 2, 3]
+    assert {event.tool_call_id: event.tool_index for event in starts} == {
+        event.tool_call_id: event.tool_index for event in ends
+    }
+    catalog = next(event for event in ends if event.tool_call_id == catalog_id)
+    assert catalog.status == metadata_status
+    if metadata_status == "error":
+        assert catalog.error_code == "database_query_failed"
+    else:
+        assert catalog.row_count == (3 if metadata_status == "ok" else 0)
+    assert len(json.loads(catalog.result_preview)["connections"]) == 3
 
 
 @pytest.mark.anyio

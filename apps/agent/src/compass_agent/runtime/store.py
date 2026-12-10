@@ -874,6 +874,7 @@ class RuntimeStore:
         delivery=None,
         citations=None,
         answer_acceptance=None,
+        memory_job=None,
     ):
         with self.transaction() as tx:
             session, run = self.lock(tx, run_id)
@@ -920,6 +921,13 @@ class RuntimeStore:
                 status = "canceled" if cleanup == "confirmed" else "cancelling"
                 if answer_acceptance is not None:
                     answer, citations, delivery, answer_acceptance = None, None, None, None
+            if (
+                status == "completed"
+                and memory_job
+                and answer_acceptance
+                and answer_acceptance["completion"] == "complete"
+            ):
+                run.config_snapshot = {**run.config_snapshot, "memoryExtraction": memory_job}
             run.status, run.reason_code, run.cleanup_status = status, reason, cleanup
             run.execution_epoch = None
             if status in TERMINAL:
@@ -1006,6 +1014,8 @@ class RuntimeStore:
                 for v in tx.scalars(select(AgentArtifact.id).where(AgentArtifact.run_id == run.id))
             ]
             self.outbox(tx, session, run, [*events, {"type": "message.upsert", "payload": value}])
+
+            return status
 
     def record_active_time(self, run_id, epoch, duration_ms):
         with self.transaction() as tx:

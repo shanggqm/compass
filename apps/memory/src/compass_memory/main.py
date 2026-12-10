@@ -1,11 +1,11 @@
 import logging
 import os
 from secrets import compare_digest
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -56,7 +56,8 @@ def readiness() -> Health:
     with connect() as db:
         row = db.execute("""
             SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') AS vector,
-                   to_regclass('public.memory_items') IS NOT NULL AS items,
+                   to_regclass('public.memory_items') IS NOT NULL AND
+                   to_regclass('public.memory_user_settings') IS NOT NULL AS items,
                    (SELECT array_agg(version_num) FROM public.alembic_version) AS revisions
         """).fetchone()
         if not row or not row["vector"] or not row["items"] or row["revisions"] != [REVISION]:
@@ -78,6 +79,8 @@ def search(body: items.Search, request: Request) -> items.Results:
 def save(body: items.NewItem, request: Request) -> items.Saved:
     try:
         result = items.save(request.state.scope, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except items.ItemConflict as exc:
         raise HTTPException(409, "Conflicting Memory write") from exc
     logger.info("memory_saved id=%s type=%s", result.memory_id, body.memory_type)
@@ -85,8 +88,62 @@ def save(body: items.NewItem, request: Request) -> items.Saved:
 
 
 @app.delete(INTERNAL + "/items/{item_id}")
-def forget(item_id: UUID, request: Request) -> items.Deleted:
-    result = items.forget(request.state.scope, item_id)
+def forget(item_id: UUID, request: Request, undo: bool = False) -> items.Deleted:
+    result = items.forget(request.state.scope, item_id, undo=undo)
     if result.deleted_count:
         logger.info("memory_deleted id=%s", item_id)
     return result
+
+
+@app.exception_handler(items.AccessDenied)
+def forbidden(request: Request, exc: items.AccessDenied):
+    return JSONResponse({"detail": "Forbidden"}, status_code=403)
+
+
+@app.get(INTERNAL + "/items")
+def list_items(
+    request: Request,
+    status_group: Literal["active", "expired"] = "active",
+    memory_type: items.MemoryType | Literal[""] = "",
+    source_type: items.Source | Literal["implicit", ""] = "",
+    tag: str = "",
+    q: str = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str, Query(max_length=100)] = "",
+) -> items.ItemPage:
+    try:
+        return items.list_items(
+            request.state.scope, status_group, memory_type, source_type, tag, q, limit, cursor
+        )
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid page cursor") from exc
+
+
+@app.get(INTERNAL + "/items/{item_id}")
+def get_item(item_id: UUID, request: Request) -> items.ItemDetail:
+    with connect() as db:
+        row = items.owned_item(db, request.state.scope, item_id)
+        if not row or row["scope_level"] != "user" or row["status"] not in ("active", "expired"):
+            raise HTTPException(404, "Memory item unavailable")
+        return items.detail(row)
+
+
+@app.patch(INTERNAL + "/items/{item_id}")
+def update(item_id: UUID, body: items.EditItem, request: Request) -> items.ItemDetail:
+    try:
+        return items.update_item(request.state.scope, item_id, body)
+    except KeyError as exc:
+        raise HTTPException(404, "Memory item unavailable") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get(INTERNAL + "/settings")
+def settings(request: Request) -> items.SettingsResult:
+    with connect() as db:
+        return items.get_settings(request.state.scope, db)
+
+
+@app.put(INTERNAL + "/settings")
+def settings_update(body: items.UserSettings, request: Request) -> items.SettingsResult:
+    return items.set_settings(request.state.scope, body.auto_extract_enabled)

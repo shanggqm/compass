@@ -1,22 +1,23 @@
 {
   "owner": "memory/main",
-  "feature": "964",
-  "from": "0000",
-  "to": "0001_memory_foundation",
+  "feature": "963",
+  "from": "0001_memory_foundation",
+  "to": "0002_write_pipeline_evolution",
   "engine": "PostgreSQL 17 + pgvector",
   "tool": "Alembic 1.20.0",
-  "sourceRevision": "working-tree; fixed by source SHA-256",
   "sources": {
-    "migrations/versions/0001_memory_foundation.py": "f9681403a392838432f79b730ee62b6f4ac4ec796236427a5ec3601881330f44"
+    "migrations/versions/0001_memory_foundation.py": "f9681403a392838432f79b730ee62b6f4ac4ec796236427a5ec3601881330f44",
+    "migrations/versions/0002_write_pipeline_evolution.py": "d124c614bff5590f5c5e250bc690f2e37b4561fb95d62e22145f63bdbc6ff08c"
   },
   "files": {
-    "bootstrap.sql": "c772bfce64d733e44d9dd2cb4bb44c7f65e49d3e2846cfbf80953c237c7943dc",
-    "upgrades/0000__0001_memory_foundation.sql": "c772bfce64d733e44d9dd2cb4bb44c7f65e49d3e2846cfbf80953c237c7943dc"
+    "bootstrap.sql": "5a9f349aca14ee5d6fcc0dc03eef646110a18ab84eec72ad81d56ab47936b5e1",
+    "upgrades/0000__0001_memory_foundation.sql": "c772bfce64d733e44d9dd2cb4bb44c7f65e49d3e2846cfbf80953c237c7943dc",
+    "upgrades/0001__0002_write_pipeline_evolution.sql": "c7981d8a56d183027b5d5c9a5ff2fd577ac45451a1662bb1da82c2b1d6259de9"
   },
   "generate": "pnpm db:sql -F memory",
-  "apply": "pnpm db:apply-sql -F memory -- --from 0000 --to 0001_memory_foundation",
-  "prerequisites": "provisioned empty memory/main, pgvector and dedicated roles",
+  "apply": "pnpm db:apply-sql -F memory -- --from 0001_memory_foundation --to 0002_write_pipeline_evolution",
+  "prerequisites": "provisioned memory/main, pgvector and dedicated roles",
   "transaction": "one managed transaction guarded by a PostgreSQL advisory lock",
-  "dataImpact": "creates memory_items and Alembic version ledger",
-  "recovery": "stop Memory writes; restore verified backup before removing a populated table"
+  "dataImpact": "preserves foundation items, adds provenance, version links and settings",
+  "recovery": "stop writes and back up both tables before downgrading to foundation"
 }

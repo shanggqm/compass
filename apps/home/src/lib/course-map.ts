@@ -4,6 +4,7 @@ export type Output = { assets: string[]; work: string };
 export type LessonOutput = {
   number: number;
   title: string;
+  reading?: string;
   engineering: Output;
   algorithm: Output;
   acceptance: string;
@@ -501,16 +502,17 @@ export const courseChapters: CourseChapter[] = [
       },
       {
         number: 33,
-        title: "可信写入链路",
+        title: "分层记忆抽取与存储架构",
+        reading: "/resources?lesson=33&doc=technical-design",
         engineering: output(
-          ["memory-writer", "memory-store", "memory-candidate"],
-          "从 Run 事件触发候选处理，校验、去重、幂等提交、冲突处理与版本失效。",
+          ["memory_save", "memory_items", "我的记忆"],
+          "将明确交代的偏好即时入库，完成分析后异步抽取有依据的归因，保留写入来源与版本。",
         ),
         algorithm: output(
-          ["memoryExtractor", "memoryNormalizer", "memoryConflictJudge（可选）"],
-          "提取并标准化候选，识别偏好更新，拒绝临时结论和模型猜测。",
+          ["分层记忆规范", "双轨抽取", "冲突裁决"],
+          "区分近期提问、阶段事项与长期偏好，归一化有效期，处理重复写入与偏好替代。",
         ),
-        acceptance: "Run A 写入确认过的报告偏好与任务引用，重复消费不重复保存。",
+        acceptance: "依次验证显式保存、偏好替换与撤销、财务归因归档，以及本轮全国范围优先。",
       },
       {
         number: 34,

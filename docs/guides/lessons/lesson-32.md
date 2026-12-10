@@ -172,3 +172,5 @@ git status --short
 git diff --stat lesson-32-checkpoint-20261209-r2 HEAD
 git tag -a my/L32-done -m '完成第 32 课分层记忆及业务验收'
 ```
+
+下一课：[第 33 课 · 分层记忆抽取与存储架构](lesson-33.md)。

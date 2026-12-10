@@ -110,6 +110,7 @@ def member_usages(version=None):
         allowed[f"tools/{spec.name}.json"] = set()
 
     families = (
+        ("support/memory", "个人记忆提炼", ("extract-run",)),
         (
             "support/routing",
             "意图识别与路由",

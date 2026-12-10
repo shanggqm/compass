@@ -746,6 +746,77 @@
       "title": "McpAppRef",
       "type": "object"
     },
+    "MemoryWriteReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_id": {
+          "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+          "title": "Memory Id",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "ADD",
+            "UPDATE",
+            "SUPERSEDE",
+            "NOOP"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "superseded_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Superseded Id"
+        },
+        "valid_to": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid To"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "memory_id",
+        "operation",
+        "version"
+      ],
+      "title": "MemoryWriteReceipt",
+      "type": "object"
+    },
     "ProductRunParams": {
       "additionalProperties": false,
       "properties": {
@@ -1346,6 +1417,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/McpAppRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memoryWrite": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryWriteReceipt"
             },
             {
               "type": "null"

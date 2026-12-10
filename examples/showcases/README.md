@@ -21,3 +21,5 @@
 [第 28 课远程 MCP 插件市场与 Tool Search 动态发现](lesson-28-mcp-plugins/README.md)提供内置预置同步入口与模拟企业内网零售 Streamable HTTP MCP 服务（含 `--scale-demo` 26 工具扩展模式），用于双场景零改码接入、自用/上架统一机审与按需工具发现验收。
 
 [第 30 课高管经营看板与复盘报告](lesson-30-dashboard-report/README.md)提供三张已验收的题卡，可在「新建分析」生成看板和复盘报告，按地区、渠道或品类筛选，并开启每日刷新。
+
+[第 33 课 · 分层记忆抽取与存储架构](lesson-33-memory-write-pipeline/README.md)从分析首页四张题卡验证个人偏好、版本替代与撤销、财务归因归档和本轮全国范围优先。财务题卡需要获准读取净收入与成本的教学账号，验收按独立账本复算。

@@ -499,6 +499,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/analysis/runs/{run_id}/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Source Session */
+        get: operations["source_session_v1_analysis_runs__run_id__session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/analysis/runs/{run_id}/timeline": {
         parameters: {
             query?: never;
@@ -4716,6 +4733,33 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** MemoryWriteReceipt */
+        MemoryWriteReceipt: {
+            /** Memory Id */
+            memory_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "ADD" | "UPDATE" | "SUPERSEDE" | "NOOP";
+            /**
+             * Summary
+             * @default null
+             */
+            summary: string | null;
+            /**
+             * Superseded Id
+             * @default null
+             */
+            superseded_id: string | null;
+            /**
+             * Valid To
+             * @default null
+             */
+            valid_to: string | null;
+            /** Version */
+            version: number;
+        };
         /** MessageContent */
         MessageContent: {
             /** Answermode */
@@ -6820,6 +6864,7 @@ export interface components {
              */
             kind: "model" | "narration" | "tool" | "workflow" | "skill" | "subagent" | "group";
             mcpApp?: components["schemas"]["McpAppRef"] | null;
+            memoryWrite?: components["schemas"]["MemoryWriteReceipt"] | null;
             /** Modelcallid */
             modelCallId?: string | null;
             origin?: components["schemas"]["ExecutionOrigin"] | null;
@@ -10250,6 +10295,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SemanticOpenResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    source_session_v1_analysis_runs__run_id__session_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-compass-context"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionListItem"];
                 };
             };
             /** @description Validation Error */

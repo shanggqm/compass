@@ -141,7 +141,9 @@ async function dispatchWebRequest(request: Request): Promise<Response> {
           !page ||
           (page.scopeKind === "workspace" && (!scope.tenantId || !scope.workspaceId)) ||
           (page.scopeKind === "tenant" && !scope.tenantId) ||
-          (["self", "platform"].includes(page.scopeKind) && (scope.tenantId || scope.workspaceId))
+          (page.id !== "my-memory" &&
+            ["self", "platform"].includes(page.scopeKind) &&
+            (scope.tenantId || scope.workspaceId))
         )
           reject("validation_failed");
       }

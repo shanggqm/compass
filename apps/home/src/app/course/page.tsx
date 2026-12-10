@@ -143,6 +143,11 @@ function ChapterLanding({ chapter }: { chapter: CourseChapter }) {
                       {lesson.acceptance}
                     </p>
                   </div>
+                  {lesson.reading && (
+                    <Link href={lesson.reading} className="ghost-control">
+                      阅读技术方案与配套设计 <ArrowRight size={16} aria-hidden="true" />
+                    </Link>
+                  )}
                 </Disclosure>
               ))}
             </div>

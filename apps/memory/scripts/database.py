@@ -12,14 +12,21 @@ import alembic
 import psycopg
 from alembic import command
 from alembic.config import Config
-from compass_memory.database import MIGRATOR, REVISION, RUNTIME, ConfigurationError, database_url
+from compass_memory.database import (
+    FOUNDATION,
+    MIGRATOR,
+    REVISION,
+    RUNTIME,
+    ConfigurationError,
+    database_url,
+)
 from psycopg import sql
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parents[1] / "db/main"
-SOURCE = Path(f"migrations/versions/{REVISION}.py")
+INCREMENT = f"upgrades/0001__{REVISION}.sql"
 MARKER = "compass:memory/main"
 LOCK = 964001
 
@@ -104,38 +111,55 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def ledger_marker() -> str:
-    return f"{MARKER}@{digest((ROOT / SOURCE).read_bytes())}"
+def source(revision: str) -> Path:
+    return Path(f"migrations/versions/{revision}.py")
+
+
+def ledger_marker(revision: str) -> str:
+    return f"{MARKER}@{digest((ROOT / source(revision)).read_bytes())}"
+
+
+def render_sql(start: str, target: str) -> str:
+    output = io.StringIO()
+    revision_range = target if start == "0000" else f"{start}:{target}"
+    command.upgrade(config(output=output), revision_range, sql=True)
+    marker = f"COMMENT ON TABLE alembic_version IS '{ledger_marker(target)}';"
+    body = output.getvalue().replace("COMMIT;", marker + "\n\nCOMMIT;")
+    feature = "964" if target == FOUNDATION else "963"
+    header = (
+        f"-- memory/main | Feature {feature} | {start} -> {target} | PostgreSQL 17 + pgvector\n"
+    )
+    if start == FOUNDATION:
+        body = body.rstrip()
+    return header + "\n".join(line.rstrip() for line in body.splitlines()) + "\n"
 
 
 def deliveries() -> dict[Path, str]:
-    output = io.StringIO()
-    command.upgrade(config(output=output), REVISION, sql=True)
-    marker = f"COMMENT ON TABLE alembic_version IS '{ledger_marker()}';"
-    body = output.getvalue().replace("COMMIT;", marker + "\n\nCOMMIT;")
-    header = f"-- memory/main | Feature 964 | 0000 -> {REVISION} | PostgreSQL 17 + pgvector\n"
-    content = header + "\n".join(line.rstrip() for line in body.splitlines()) + "\n"
-    names = ["bootstrap.sql", f"upgrades/0000__{REVISION}.sql"]
+    outputs = {
+        "bootstrap.sql": render_sql("0000", REVISION),
+        f"upgrades/0000__{FOUNDATION}.sql": render_sql("0000", FOUNDATION),
+        INCREMENT: render_sql(FOUNDATION, REVISION),
+    }
     manifest = {
         "owner": "memory/main",
-        "feature": "964",
-        "from": "0000",
+        "feature": "963",
+        "from": FOUNDATION,
         "to": REVISION,
         "engine": "PostgreSQL 17 + pgvector",
         "tool": f"Alembic {alembic.__version__}",
-        "sourceRevision": "working-tree; fixed by source SHA-256",
-        "sources": {str(SOURCE): digest((ROOT / SOURCE).read_bytes())},
-        "files": {name: digest(content.encode()) for name in names},
+        "sources": {
+            str(source(r)): digest((ROOT / source(r)).read_bytes()) for r in (FOUNDATION, REVISION)
+        },
+        "files": {name: digest(content.encode()) for name, content in outputs.items()},
         "generate": "pnpm db:sql -F memory",
-        "apply": f"pnpm db:apply-sql -F memory -- --from 0000 --to {REVISION}",
-        "prerequisites": "provisioned empty memory/main, pgvector and dedicated roles",
+        "apply": f"pnpm db:apply-sql -F memory -- --from {FOUNDATION} --to {REVISION}",
+        "prerequisites": "provisioned memory/main, pgvector and dedicated roles",
         "transaction": "one managed transaction guarded by a PostgreSQL advisory lock",
-        "dataImpact": "creates memory_items and Alembic version ledger",
-        "recovery": "stop Memory writes; restore verified backup before removing a populated table",
+        "dataImpact": "preserves foundation items, adds provenance, version links and settings",
+        "recovery": "stop writes and back up both tables before downgrading to foundation",
     }
-    files = {ROOT / "sql" / name: content for name in names}
-    files[ROOT / "sql/manifest.json"] = json.dumps(manifest, indent=2) + "\n"
-    return files
+    outputs["manifest.json"] = json.dumps(manifest, indent=2) + "\n"
+    return {ROOT / "sql" / name: content for name, content in outputs.items()}
 
 
 def export_sql(check: bool) -> str:
@@ -164,7 +188,7 @@ def version(connection: Connection) -> str:
         and not connection.execute(text("SELECT version_num FROM alembic_version")).all()
     ):
         return "0000"
-    if objects != {"alembic_version", "memory_items"}:
+    if "alembic_version" not in objects:
         raise ConfigurationError("Unexpected objects in memory/main")
     ledger = connection.execute(
         text("""
@@ -172,13 +196,26 @@ def version(connection: Connection) -> str:
         FROM public.alembic_version
     """)
     ).all()
-    if ledger != [(REVISION, ledger_marker())]:
+    revision = ledger[0][0] if len(ledger) == 1 else None
+    expected = {"alembic_version", "memory_items"}
+    if revision == REVISION:
+        expected.add("memory_user_settings")
+    if (
+        revision not in (FOUNDATION, REVISION)
+        or objects != expected
+        or ledger != [(revision, ledger_marker(revision))]
+    ):
         raise ConfigurationError("Unexpected Memory revision or migration source checksum")
-    return REVISION
+    return revision
 
 
-def migrate(mode: str, start: str | None = None, target: str = REVISION) -> str:
-    if start not in {None, "0000", REVISION} or target != REVISION:
+def migrate(mode: str, start: str | None = None, target: str | None = None) -> str:
+    target = target or (FOUNDATION if mode == "downgrade" else REVISION)
+    if start not in {None, "0000", FOUNDATION, REVISION} or target not in {
+        "0000",
+        FOUNDATION,
+        REVISION,
+    }:
         raise ConfigurationError("Unknown Memory migration range")
     if mode == "apply-sql":
         export_sql(True)
@@ -201,26 +238,41 @@ def migrate(mode: str, start: str | None = None, target: str = REVISION) -> str:
             if start and start != current:
                 raise ConfigurationError("Unexpected starting Memory revision")
             if mode == "downgrade":
-                if current != REVISION:
-                    raise ConfigurationError("Downgrade requires foundation revision")
-                command.downgrade(config(connection), "base")
-                if version(connection) != "0000":
+                if target == "0000" and current != "0000":
+                    command.downgrade(config(connection), "base")
+                    connection.exec_driver_sql("DROP TABLE alembic_version")
+                elif current == REVISION and target == FOUNDATION:
+                    command.downgrade(config(connection), FOUNDATION)
+                    connection.exec_driver_sql(
+                        f"COMMENT ON TABLE alembic_version IS '{ledger_marker(FOUNDATION)}'"
+                    )
+                else:
+                    raise ConfigurationError("Invalid Memory downgrade range")
+                if version(connection) != target:
                     raise ConfigurationError("Unexpected Memory downgrade result")
-                # Reset the metadata table as well, so SQL replay accepts this empty starting state.
-                connection.exec_driver_sql("DROP TABLE alembic_version")
                 return "downgraded"
             if current == target:
                 return "already_applied"
+            if target == "0000" or current == REVISION:
+                raise ConfigurationError("Invalid Memory upgrade range")
             if mode == "apply-sql":
-                filename = f"upgrades/0000__{REVISION}.sql" if start else "bootstrap.sql"
+                filename = (
+                    INCREMENT
+                    if current == FOUNDATION
+                    else (
+                        "bootstrap.sql"
+                        if target == REVISION
+                        else f"upgrades/0000__{FOUNDATION}.sql"
+                    )
+                )
                 body = (ROOT / "sql" / filename).read_text()
                 connection.exec_driver_sql(body.replace("BEGIN;\n", "").replace("COMMIT;\n", ""))
             else:
-                command.upgrade(config(connection), REVISION)
+                command.upgrade(config(connection), target)
                 connection.exec_driver_sql(
-                    f"COMMENT ON TABLE public.alembic_version IS '{ledger_marker()}'"
+                    f"COMMENT ON TABLE public.alembic_version IS '{ledger_marker(target)}'"
                 )
-            if version(connection) != REVISION:
+            if version(connection) != target:
                 raise ConfigurationError("Unexpected Memory migration result")
     finally:
         engine.dispose()
@@ -231,7 +283,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["provision", "migrate", "sql", "apply-sql", "downgrade"])
     parser.add_argument("--from", dest="start")
-    parser.add_argument("--to", dest="target", default=REVISION)
+    parser.add_argument("--to", dest="target")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:

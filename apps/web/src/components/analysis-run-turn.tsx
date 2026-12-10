@@ -1,5 +1,6 @@
 "use client";
 
+import { MemoryWriteNotice } from "@/features/personal-memory/memory-write-notice";
 import { sourceAccessNotice } from "@/contracts/source-access";
 import Image from "next/image";
 import { memo, useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -578,6 +579,13 @@ export const AnalysisRunTurn = memo(function AnalysisRunTurn({
         </section>
       )}
 
+      {scope &&
+        !restricted &&
+        turn.execution
+          ?.filter((node) => node.status === "completed" && node.memoryWrite)
+          .map((node) => (
+            <MemoryWriteNotice key={node.id} receipt={node.memoryWrite!} scope={scope} />
+          ))}
       {waiting && (
         <section className="analysis-final-answer" aria-label="等待人工决策">
           <strong>等待人工决策</strong>

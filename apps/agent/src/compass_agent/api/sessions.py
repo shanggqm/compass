@@ -164,6 +164,14 @@ async def sessions(
     return await asyncio.to_thread(service.reader.sessions, context, limit=limit, cursor=cursor)
 
 
+@router.get("/runs/{run_id}/session", response_model=SessionListItem)
+async def source_session(run_id: UUID, context: RunContext, service: Runtime, response: Response):
+    await service.access.check(context)
+    response.headers["Cache-Control"] = "no-store"
+    run = await asyncio.to_thread(service.store.read_run, run_id, context)
+    return await asyncio.to_thread(service.reader.session, run.session_id, context)
+
+
 @router.get("/sessions/{session_id}", response_model=SessionListItem)
 async def session_metadata(
     session_id: UUID, context: RunContext, service: Runtime, response: Response

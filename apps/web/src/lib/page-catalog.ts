@@ -101,7 +101,7 @@ group("personal", "个人设置", "self", undefined, [
   ["profile", "个人信息", "settings/profile", "implemented"],
   ["sessions", "本人会话", "settings/sessions", "implemented"],
   ["notifications", "通知与偏好", "settings/notifications", "implemented"],
-  ["my-memory", "我的记忆", "settings/memory"],
+  ["my-memory", "我的记忆", "settings/memory", "implemented"],
 ]);
 group("guide", "体验指南", "self", undefined, [
   ["guide", "设计体系与体验指南", "guide", "implemented"],
@@ -152,6 +152,8 @@ export function pageUrl(
   page: PageSpec,
   scope: PageScope & { tenantSlug?: string; workspaceSlug?: string },
 ): string | null {
+  if (page.id === "my-memory" && scope.tenantId && scope.workspaceId)
+    return `/t/${scope.tenantSlug ?? scope.tenantId}/w/${scope.workspaceSlug ?? scope.workspaceId}/${page.path}`;
   if (page.scopeKind === "self" || page.scopeKind === "platform") return `/${page.path}`;
   if (!scope.tenantId) return null;
   if (page.scopeKind === "workspace")
@@ -179,7 +181,9 @@ export function matchPage(path: string): { page: PageSpec; scope: PageScope } | 
   const page = pages.find(
     (p) =>
       p.path === canonicalRoute &&
-      (kind ? p.scopeKind === kind : p.scopeKind === "self" || p.scopeKind === "platform"),
+      (kind
+        ? p.scopeKind === kind || (kind === "workspace" && p.id === "my-memory")
+        : p.scopeKind === "self" || p.scopeKind === "platform"),
   );
   return page ? { page, scope } : null;
 }

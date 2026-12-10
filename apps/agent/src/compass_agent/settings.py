@@ -123,6 +123,9 @@ class Settings(BaseSettings):
     compass_langfuse_base_url: str = ""
     compass_langfuse_public_key: str = ""
     compass_langfuse_secret_key: SecretStr = SecretStr("")
+    compass_memory_async_extract_enabled: bool = True
+    compass_memory_extract_min_confidence: float = Field(default=0.85, ge=0.85, le=1)
+    compass_memory_extract_max_items: int = Field(default=2, ge=0, le=2)
     memory_api_url: str = "http://127.0.0.1:8103"
     compass_memory_internal_token: SecretStr = SecretStr("")
     compass_redis_url: str = "redis://127.0.0.1:56379/0"

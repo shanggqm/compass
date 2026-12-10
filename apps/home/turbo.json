@@ -79,7 +79,20 @@
         "$TURBO_ROOT$/mai-specs/965-lesson-31-enterprise-mcp-gateway/spec/prototypes/mcp-gateway-console-prototype.html",
         "$TURBO_ROOT$/mai-specs/964-lesson-32-memory-layered-architecture/design/TECH_DESIGN.html",
         "$TURBO_ROOT$/mai-specs/964-lesson-32-memory-layered-architecture/design/TECH_DESIGN.md",
-        "$TURBO_ROOT$/mai-specs/_design/**"
+        "$TURBO_ROOT$/mai-specs/_design/**",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/technical-design.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/TECH_DESIGN.md",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/memory-taxonomy.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/spec/MEMORY_TAXONOMY.md",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/product-design.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/spec/PRD.md",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/ui-prototype.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages.png",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages-detailed.png",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.html",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.md",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.png",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.svg"
       ],
       "outputs": [
         ".next/**",
@@ -172,7 +185,20 @@
         "$TURBO_ROOT$/mai-specs/965-lesson-31-enterprise-mcp-gateway/spec/prototypes/mcp-gateway-console-prototype.html",
         "$TURBO_ROOT$/mai-specs/964-lesson-32-memory-layered-architecture/design/TECH_DESIGN.html",
         "$TURBO_ROOT$/mai-specs/964-lesson-32-memory-layered-architecture/design/TECH_DESIGN.md",
-        "$TURBO_ROOT$/mai-specs/_design/**"
+        "$TURBO_ROOT$/mai-specs/_design/**",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/technical-design.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/TECH_DESIGN.md",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/memory-taxonomy.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/spec/MEMORY_TAXONOMY.md",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/product-design.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/spec/PRD.md",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/document/ui-prototype.html",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages.png",
+        "$TURBO_ROOT$/mai-specs/963-lesson-33-memory-write-pipeline/design/compass-memory-four-stages-detailed.png",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.html",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/TECH_DESIGN.md",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.png",
+        "$TURBO_ROOT$/mai-specs/962-lesson-34-memory-recall-reasoning/design/architecture-complete.svg"
       ],
       "outputs": []
     }

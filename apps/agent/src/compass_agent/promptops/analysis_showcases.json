@@ -133,5 +133,26 @@
         "path": "analysis/lesson32-verify.md"
       }
     ]
+  },
+  {
+    "title": "第 33 课 · 分层记忆抽取与存储架构",
+    "suggestions": [
+      {
+        "label": "显式写入 · 保存汇报偏好与华南仓例外",
+        "path": "analysis/lesson33-save-v1.md"
+      },
+      {
+        "label": "冲突更新 · 替换汇报偏好并撤销",
+        "path": "analysis/lesson33-supersede-v2.md"
+      },
+      {
+        "label": "异步抽取 · 保存已查证的华东毛利归因",
+        "path": "analysis/lesson33-async-extract.md"
+      },
+      {
+        "label": "本轮要求优先 · 默认看华东，这次查全国",
+        "path": "analysis/lesson33-priority-guard.md"
+      }
+    ]
   }
 ]

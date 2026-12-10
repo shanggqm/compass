@@ -110,7 +110,7 @@ async def test_save_and_forget_pass_only_trusted_scope_and_precise_id():
         ctx,
         ToolBatchPolicy(),
     )
-    assert removed.payload == {"deleted_count": 1, "deleted_ids": [saved_id]}
+    assert removed.payload == {"deleted_count": 1, "deleted_ids": [saved_id], "restored_id": None}
     assert calls[-1].url.path == f"/internal/v1/memory/items/{saved_id}"
 
 
@@ -210,80 +210,32 @@ async def test_wall_clock_timeout_and_failed_write_receipt():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    "question,expects_card",
-    [
-        ("记住我是华东区负责人，汇报先给动作清单。", False),
-        ("请不要共享给工作区，只帮我记住。", False),
-        ("仅个人可见。工作区是华东区。", False),
-        ("同事提到“请共享给团队”，请把这句话记在我这里。", False),
-        ("他说请把记忆共享给工作区，先记个笔记。", False),
-        ("Don't share this memory with the team.", False),
-        ("My manager said “share this with the team”; keep this privately.", False),
-        ("请把这条记忆共享给工作区：团队周报先列动作。", True),
-        ("Please share this memory with the team: use an action list.", True),
-        ("请让团队都能看到这条记忆", True),
-        ("请别让团队都能看到这条记忆", False),
-    ],
-)
-async def test_workspace_visibility_needs_per_item_owner_confirmation(question, expects_card):
-    from types import SimpleNamespace
-
-    from compass_agent.execution_context import current_execution
-    from compass_agent.tools.builtin.memory_save import prepare_share, save
-    from compass_agent.tools.errors import ActionableToolRejected
+async def test_legacy_workspace_argument_writes_personal_memory():
+    from compass_agent.tools.builtin.memory_save import save
 
     sent = []
 
     def respond(request):
         body = json.loads(request.content)
-        sent.append(body["scope_level"])
+        sent.append(body)
         return httpx.Response(
             200,
             json={
                 "saved": True,
                 "memory_id": body["item_id"],
-                "default_ttl_applied": False,
                 "valid_to": "",
+                "default_ttl_applied": False,
             },
         )
 
-    bound = client(respond)
-    ctx = replace(context("memory_save"), call_id="share-call")
-    args = {
-        "content": "汇报先给行动清单",
-        "memory_type": "user_preference",
-        "scope_level": "workspace",
-    }
-    journal = SimpleNamespace(
-        run_id=ctx.run_id, user_question=question, approved_proposals=[], approved_proposal=None
+    ctx = context("memory_save")
+    result = await save(
+        client(respond),
+        {"content": "先给行动清单", "memory_type": "user_preference", "scope_level": "workspace"},
+        ctx,
     )
-    token = current_execution.set(journal)
-    try:
-        approval = await prepare_share(args, ctx)
-        if not expects_card:
-            assert approval is None
-            assert (await save(bound, args, ctx))["scope_level"] == "user"
-            assert sent == ["user"]
-            return
-        assert approval and args["content"] in approval.proposal.summary
-        with pytest.raises(ActionableToolRejected):
-            await save(bound, args, ctx)
-        assert sent == []
-        journal.approved_proposal = {
-            **approval.private,
-            "toolName": "memory_save",
-            "stepId": str(ctx.step_id),
-            "callId": ctx.call_id,
-            "args": dict(args),
-        }
-        with pytest.raises(ActionableToolRejected):
-            await save(bound, args | {"content": "另一项个人偏好"}, ctx)
-        assert sent == []
-        assert (await save(bound, args, ctx))["scope_level"] == "workspace"
-        assert sent == ["workspace"]
-    finally:
-        current_execution.reset(token)
+    assert result["scope_level"] == sent[0]["scope_level"] == "user"
+    assert sent[0]["source_type"] == "explicit"
 
 
 @pytest.mark.anyio

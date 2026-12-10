@@ -258,6 +258,7 @@ class DurableRuntime:
             )
         self.owner = None
         self.tasks: dict[UUID, asyncio.Task] = {}
+        self.memory_wakeup = asyncio.Event()
         self.pending_starts = {}
         self.controls = {}
         self.sinks: dict[UUID, ProgressSink] = {}
@@ -700,6 +701,7 @@ class DurableRuntime:
                 )
                 await asyncio.to_thread(journal.artifact, ref, content)
             await sink.flush()
+            memory_job = None
             if result.status == "waiting":
                 await asyncio.to_thread(
                     self.hitl.wait,
@@ -742,7 +744,12 @@ class DurableRuntime:
                             answer, citations = partial.final_answer, partial._citations
                         except (ValueError, ModelError):
                             answer = None
-                await asyncio.to_thread(
+                acceptance = getattr(result, "_answer_acceptance", None) or {}
+                if result.status == "completed" and acceptance.get("completion") == "complete":
+                    from compass_agent.memory.jobs import submission
+
+                    memory_job = submission(self.settings, journal, context)
+                committed_status = await asyncio.to_thread(
                     self.store.finish,
                     run_id,
                     epoch,
@@ -750,11 +757,16 @@ class DurableRuntime:
                     answer=answer,
                     reason=getattr(result, "error_code", None),
                     drafts=journal.pending_drafts,
+                    memory_job=memory_job,
                     delivery=getattr(result, "_delivery", None),
                     citations=citations,
                     answer_acceptance=getattr(result, "_answer_acceptance", None),
                 )
+                if committed_status != "completed":
+                    memory_job = None
             await journal.publish()
+            if memory_job:
+                self.memory_wakeup.set()
         except BoundaryYield:
             pass
         except RecoveryStop as stop:

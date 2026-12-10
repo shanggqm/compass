@@ -44,12 +44,21 @@ class Search(BaseModel):
 
 class Saved(BaseModel):
     saved: bool
-    memory_id: UUID
+    memory_id: UUID | None
+    operation: Literal["ADD", "UPDATE", "SUPERSEDE", "NOOP"] = "ADD"
+    version: int = 1
+    superseded_id: UUID | None = None
+    rejected_reason: str = ""
     valid_to: str
     default_ttl_applied: bool
 
 
+class UserSettings(BaseModel):
+    auto_extract_enabled: bool
+
+
 class Deleted(BaseModel):
+    restored_id: UUID | None = None
     deleted_count: int = Field(ge=0, le=1)
     deleted_ids: list[UUID] = Field(max_length=1)
 
@@ -122,6 +131,12 @@ class MemoryServiceClient:
                 "item_id": str(item_id),
             },
         )
+
+    async def settings(self):
+        return await self._request("GET", "settings", UserSettings)
+
+    async def write_candidate(self, payload):
+        return await self._request("POST", "items", Saved, payload)
 
     async def forget(self, memory_id: UUID):
         return await self._request("DELETE", f"items/{memory_id}", Deleted)

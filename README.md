@@ -27,12 +27,14 @@
   <code>uv 0.13</code> &nbsp;·&nbsp;
   <code>PostgreSQL 17 + pgvector</code> &nbsp;·&nbsp;
   <code>Redis 8</code> &nbsp;·&nbsp;
-  <code>最新检查点 L31</code>
+  <code>最新检查点 L33</code>
 </p>
 
 ---
 
 ## 核心文档目录
+
+[第 33 课 · 分层记忆抽取与存储架构](docs/guides/lessons/lesson-33.md) · 起点 `lesson-32-checkpoint-20261209-r2` · 目标 `lesson-33-checkpoint-20261210`。
 
 ### 1. 学员上手与逐课跟随指南（总—分结构）
 
@@ -93,7 +95,7 @@
 | **第五篇（L15～L20）**     | `██████████` `6/6`  | ReAct 执行内核、Todo、Workflow、Sandbox、HITL、多副本调度                             | [L15～L20 独立手册](docs/guides/README.md#第五篇agent-核心与运行系统第-1520-课)                                                                       |
 | **第六篇（L21～L26）**     | `██████████` `6/6`  | Context Runtime / PromptOps、经营语义、RAG、压缩、长任务、ContextOps                  | `lesson-23` ～ `lesson-26` · [L21～L26 独立手册](docs/guides/README.md#第六篇context语义与证据第-2126-课)                                             |
 | **第七篇（L27～L31）**     | `██████████` `5/5`  | 20 工具 ACI 重构、插件市场与 Tool Search、渐进 Skill、自进化看板、MCP 网关与 MCP Apps | `lesson-27` ～ `lesson-31-checkpoint-20261206` · [L27～L31 独立手册](docs/guides/README.md#第七篇工具治理插件生态与场景-skill第-2731-课)              |
-| **第八～十篇（L32～L43）** | `█░░░░░░░░░` `1/12` | Memory 长期记忆（L32～L35）、EvalOps 受控发布（L36～L40）、系统集成演示（L41～L43）   | [L32 分层记忆验收](mai-specs/964-lesson-32-memory-layered-architecture/test/TEST_PLAN.md) · [课程任务地图](https://shanggqm.github.io/compass/course) |
+| **第八～十篇（L32～L43）** | `█░░░░░░░░░` `2/12` | Memory 长期记忆（L32～L35）、EvalOps 受控发布（L36～L40）、系统集成演示（L41～L43）   | [L32 分层记忆验收](mai-specs/964-lesson-32-memory-layered-architecture/test/TEST_PLAN.md) · [课程任务地图](https://shanggqm.github.io/compass/course) |
 
 ---
 

@@ -36,7 +36,7 @@
 
 ## 跨会话记忆
 
-启用 Memory 服务并发布三个工具声明后，新 Run 从可信身份取得租户、工作区和用户。主对话常驻 `memory_save`、`memory_forget`。保存各条独立记忆时，默认采用个人作用域，中期例外缺省有效期为 60 天。工作区共享需要当前用户在 Chat 中确认对应条目。遗忘使用上下文中的 ID，或使用正文关键词定位唯一精确匹配。分析、归因、复盘或显式翻查按需装配 `memory_search`；检索回执保留匹配层级，最近条目兜底只作背景参考。三项操作经 `MEMORY_API_URL` 调用独立服务，使用 `COMPASS_MEMORY_INTERNAL_TOKEN` 鉴权，单次请求的总时限为 1.5 秒。
+启用 Memory 服务并发布三个工具声明后，新 Run 从可信身份取得租户、工作区和用户。主对话常驻 `memory_save`、`memory_forget`。保存各条独立记忆时，默认采用个人作用域，中期例外缺省有效期为 60 天。新写入使用个人作用域。变更偏好时向保存工具传入原条目的 `replaces_id`，Memory 累加版本并返回被替代条目。显式遗忘会尝试恢复上一版。遗忘使用上下文中的 ID，或使用正文关键词定位唯一精确匹配。分析、归因、复盘或显式翻查按需装配 `memory_search`；检索回执保留匹配层级，最近条目兜底只作背景参考。三项操作经 `MEMORY_API_URL` 调用独立服务，使用 `COMPASS_MEMORY_INTERNAL_TOKEN` 鉴权，单次请求的总时限为 1.5 秒。
 
 首次升级已有 PromptOps 发布库时，从根目录加载根环境，执行 `uv run --env-file .env --package compass-agent python -m compass_agent.promptops.sync` 预览，再加 `--apply` 发布。已开始的 Run 继续使用其冻结清单。
 
@@ -46,7 +46,7 @@ Runtime 默认工具集为空。产品入口 compass_definition() 装配 todo、
 
 - final_answer：新 Run 传入 `mode=plain|evidence` 与可选 `artifactFormat`，触发无工具的独立流式回答。混批先执行工作工具，再返回延期回执；交付前后复核来源，最终保存正文、引用与附件。交付前至多增加一次受原预算约束的工作复核；`completion=partial` 保留未完成状态。旧 Run 沿冻结协议处理候选和审阅。
 - todo_write：模型登记和维护任务计划。
-- database_query：模型只传 `sql`，通过 `information_schema` 探查获准表列，再按完整 `schema.table` 路由到唯一授权连接。多连接元信息聚合；列名错误返回授权候选，SAVEPOINT 保持事务可继续。结果同时返回 `resultId` / `sourceQueryId`。账号权限与 RLS 继续约束数据，MySQL 当前提供连接配置与探测。
+- database_query：模型只传 `sql`，通过 `information_schema` 探查获准表列，再按完整 `schema.table` 路由到唯一授权连接。多连接元信息按一次模型调用展示进度，每条连接独立复核权限并保存查询回执。列名错误返回授权候选，SAVEPOINT 保持事务可继续。结果同时返回 `resultId` / `sourceQueryId`。账号权限与 RLS 继续约束数据，MySQL 当前提供连接配置与探测。
 - python_analysis：沙箱可用时执行通用分析代码；输入必须是当前 owner、租户和 Run 授权的数据引用。当前产物通道保留 PNG。同用户、租户与工作区复用一个 Sandbox，默认并行 2 个独立进程；每次调用的当前目录、`output_dir`、`chart_path` 独立，`shared_dir=/workspace/shared` 共享文件。图表写 `chart_path` 或相对 `chart.png`，共享同名文件由调用者协调。空闲 600 秒且无活动命令后回收容器和工作卷；已交付产物沿 ArtifactStore 保留。跨 Run 复用会复核全部输入来源权限，命令按独立 ID 取消和恢复。可变共享文件使代码/input 指纹不足以复用结果，因此 Python 调用不参与 Goal 结果去重。
 - run_skill_script 接受已激活的 skill_name、清单中的 script_name、params_json 和本轮授权查询的 source_query_ids。固定脚本代次通过只读挂载提供给沙箱。构建回执返回 bundle_ref，校验通过后返回资产草稿和非阻断提示。普通 Chat 仅手选该 Skill 时，校验脚本可用清单的 `completion_message` 声明交付正文，宿主在该次单工具调用落库并复核授权后结束会话本轮。多步任务可传 `params_json.continue_after_save=true` 继续工作。原始行、查询绑定和工作区规范保存在服务端。本工具默认输入上限 2 MiB、输出上限 1 MiB。
 - create_workflow：用本次参数试跑模型生成的编排，成功后提出保存邀请。脚本入口支持异步函数体及 `async function (args) { … }` 包装，编译失败返回 `invalid_workflow_script`。

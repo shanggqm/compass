@@ -7,7 +7,8 @@ from urllib.parse import parse_qsl, urlsplit
 import psycopg
 from psycopg.rows import DictRow, dict_row
 
-REVISION = "0001_memory_foundation"
+FOUNDATION = "0001_memory_foundation"
+REVISION = "0002_write_pipeline_evolution"
 MIGRATOR = "compass_memory_migrator"
 RUNTIME = "compass_memory_runtime"
 

@@ -3,7 +3,13 @@
   "extends": ["//"],
   "tasks": {
     "dev": {
-      "passThroughEnv": ["$TURBO_EXTENDS$", "COMPASS_DOCUMENTS_ROOT", "COMPASS_DOCUMENTS_PIN_DIR"]
+      "passThroughEnv": [
+        "$TURBO_EXTENDS$",
+        "MEMORY_API_URL",
+        "COMPASS_MEMORY_INTERNAL_TOKEN",
+        "COMPASS_DOCUMENTS_ROOT",
+        "COMPASS_DOCUMENTS_PIN_DIR"
+      ]
     },
     "test:e2e": {
       "passThroughEnv": [
@@ -11,8 +17,13 @@
         "WEB_TEST_WORKFLOW",
         "WEB_TEST_TOOL_RUNTIME",
         "COMPASS_MEMORY_LIVE_E2E",
+        "COMPASS_MEMORY_SETTINGS_E2E",
+        "COMPASS_MEMORY_WRITE_LIVE_E2E",
         "COMPASS_MEMORY_E2E_PROVIDER",
+        "COMPASS_MEMORY_E2E_LOGIN_NAME",
+        "COMPASS_MEMORY_E2E_RETAIL_FINANCE_URL",
         "MEMORY_API_URL",
+        "MEMORY_DATABASE_URL",
         "COMPASS_MEMORY_INTERNAL_TOKEN",
         "DURABLE_MATRIX_FILE"
       ]

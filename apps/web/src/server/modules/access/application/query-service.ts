@@ -91,7 +91,7 @@ export function createQueryService({ context: ctx, digest, newId }: Dependencies
       if (chosen) {
         const spaces = await ctx.access.workspaces(chosen.id, null, firstPage);
         const space =
-          spaces.items.find((w) => w.id === user.preferences.lastWorkspaceId) ?? spaces.items[0];
+          spaces.items.find((w) => w.id === user.preferences.lastWorkspaceId) ?? spaces.items.at(0);
         scope = { tenantId: chosen.id, workspaceId: space?.id };
       }
     }
@@ -150,6 +150,27 @@ export function createQueryService({ context: ctx, digest, newId }: Dependencies
     await ctx.identity.requireActor(token);
     return scope.tenantId ? ctx.access.resolveRoute(scope.tenantId, scope.workspaceId) : {};
   }
+  async function preferredLocation(token: string) {
+    const actor = await ctx.identity.requireActor(token);
+    const user = await ctx.identity.profile(actor.userId);
+    const tenants = await ctx.access.tenants(actor, firstPage);
+    const preferred = user.preferences.lastTenantId;
+    const chosen = tenants.items.find((t) => t.id === preferred) ?? tenants.items[0];
+    if (!chosen) return { actor };
+    const access = await ctx.access.current(actor, chosen.id);
+    const spaces = await ctx.access.workspaces(
+      chosen.id,
+      allowedWorkspaceIds(access, ["workspaces.read"]),
+      firstPage,
+    );
+    const space =
+      spaces.items.find((w) => w.id === user.preferences.lastWorkspaceId) ?? spaces.items.at(0);
+    return { actor, chosen, access, space };
+  }
+  async function preferredWorkspace(token: string): Promise<PageScope> {
+    const { chosen, space } = await preferredLocation(token);
+    return { tenantId: chosen?.id, workspaceId: space?.id };
+  }
   async function resolveRedirect(token: string, returnPath?: string): Promise<string> {
     const valid = safeReturnPath(returnPath);
     if (valid) {
@@ -162,22 +183,11 @@ export function createQueryService({ context: ctx, digest, newId }: Dependencies
         if (!["forbidden", "not_found"].includes((error as { code: string }).code)) throw error;
       }
     }
-    const actor = await ctx.identity.requireActor(token);
-    const user = await ctx.identity.profile(actor.userId);
-    const tenants = await ctx.access.tenants(actor, firstPage);
-    const preferred = user.preferences.lastTenantId;
-    const chosen = tenants.items.find((t) => t.id === preferred) ?? tenants.items[0];
+    const { actor, chosen, access, space } = await preferredLocation(token);
     if (!chosen) return actor.isPlatformAdmin ? "/platform/tenants" : "/access";
-    const access = await ctx.access.current(actor, chosen.id);
-    const spaces = await ctx.access.workspaces(
-      chosen.id,
-      allowedWorkspaceIds(access, ["workspaces.read"]),
-      firstPage,
-    );
-    const space =
-      spaces.items.find((w) => w.id === user.preferences.lastWorkspaceId) ?? spaces.items[0];
     const scope = { tenantId: chosen.id, workspaceId: space?.id };
-    if (!space && access.role === "admin") return `/t/${chosen.slug}/admin/organization/workspaces`;
+    if (!space && access?.role === "admin")
+      return `/t/${chosen.slug}/admin/organization/workspaces`;
     const view = await session(token, scope);
     return (
       view.navigation.find((p) => p.scopeKind === "workspace" || p.scopeKind === "tenant")?.href ??
@@ -228,6 +238,7 @@ export function createQueryService({ context: ctx, digest, newId }: Dependencies
     },
     validateContext,
     resolveRedirect,
+    preferredWorkspace,
     audit,
     overview,
     async viewRevision(token: string) {
@@ -390,7 +401,10 @@ export function createQueryService({ context: ctx, digest, newId }: Dependencies
       const match = matchPage(path);
       if (!match) reject("not_found");
       match.scope = await routeScope(token, match.scope);
-      const pageScope = { ...match.scope };
+      const pageScope =
+        match.page.id === "my-memory" && !match.scope.workspaceId
+          ? await preferredWorkspace(token)
+          : { ...match.scope };
       if (pageScope.tenantId && !pageScope.workspaceId) {
         const actor = await ctx.identity.requireActor(token);
         const access = await ctx.access.current(actor, pageScope.tenantId);

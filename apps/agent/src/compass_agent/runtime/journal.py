@@ -93,6 +93,10 @@ class ExecutionJournal:
         run = store.read_run(run_id)
         self.goal_id = (run.config_snapshot.get("goal") or {}).get("goalId")
         self.accepted_at = run.created_at
+        self.memory_route: tuple[str, str | None] | None = None
+        self.memory_saved = False
+        self.memory_has_query = False
+        self.memory_goal_complete = False
         self.user_question = run.config_snapshot.get("command", {}).get("question", "")
         self.tool_selection = (run.config_snapshot.get("command", {}).get("constraints") or {}).get(
             "toolSelection"

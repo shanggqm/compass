@@ -118,6 +118,10 @@ def test_grouped_showcases_follow_publication_and_snapshot_restore(system):
         catalog.bundled()[f"support/starters/analysis/lesson32-{step}.md"].strip()
         for step in ("save", "use", "forget", "verify")
     ]
+    assert original["第 33 课 · 分层记忆抽取与存储架构"] == [
+        catalog.bundled()[f"support/starters/analysis/lesson33-{step}.md"].strip()
+        for step in ("save-v1", "supersede-v2", "async-extract", "priority-guard")
+    ]
     body = json.loads(catalog.bundled()[path])
     body["questions"]["pos-first-report-brief"] = "在线调整后的经营报告问题"
     save(client, path, json.dumps(body, ensure_ascii=False))

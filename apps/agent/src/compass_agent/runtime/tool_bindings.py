@@ -516,6 +516,26 @@ class RunToolBindings:
                     output = json_bytes(
                         {"status": value.status, "code": value.reason_code}
                     ).decode()
+                if value.tool_name == "memory_save" and value.status == "ok" and output:
+                    import json
+
+                    saved = json.loads(output)
+                    if (
+                        isinstance(saved, dict)
+                        and saved.get("saved")
+                        and saved.get("operation") in {"ADD", "UPDATE", "SUPERSEDE", "NOOP"}
+                    ):
+                        fields["memoryWrite"] = {
+                            k: saved.get(k)
+                            for k in (
+                                "memory_id",
+                                "operation",
+                                "version",
+                                "superseded_id",
+                                "summary",
+                                "valid_to",
+                            )
+                        }
                 if not self.search and not (
                     entry and (entry.completion or entry.public_projection == "status_only")
                 ):
@@ -580,6 +600,25 @@ class RunToolBindings:
                 after_tool_batch, journal, step, results, runtime.registry, self.trusted
             )
             observations = {item["callId"]: item for item in admitted}
+        if journal:
+            for call, result in zip(step.tool_calls, results, strict=True):
+                if result.status != "ok" or not isinstance(result.payload, dict):
+                    continue
+                if call.function.name == "memory_save" and result.payload.get("saved"):
+                    journal.memory_saved = True
+                if (
+                    call.function.name == "goal"
+                    and result.payload.get("goal", {}).get("status") == "completed"
+                ):
+                    journal.memory_goal_complete = True
+                if call.function.name in {"database_query", "query_metric"}:
+                    record = result.payload
+                    if (
+                        record.get("kind") != "metadata"
+                        and (record.get("rows") or record.get("returnedRows"))
+                        and observations.get(call.id, {}).get("evidence")
+                    ):
+                        journal.memory_has_query = True
         self.last_results = results
         if self.search and all(
             r.cleanup != "unconfirmed" and r.status not in {"waiting", "canceled", "timeout"}

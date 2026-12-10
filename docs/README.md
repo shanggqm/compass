@@ -1,5 +1,7 @@
 # 工程文档
 
+[第 33 课 · 分层记忆抽取与存储架构](guides/lessons/lesson-33.md) · 起点 `lesson-32-checkpoint-20261209-r2` · 目标 `lesson-33-checkpoint-20261210`。
+
 ## 学员实践与逐课跟随指南（总—分结构）
 
 - **[学员逐课跟随开发总指南](guides/README.md)**（总入口）：厘清三个信息源分工、两种跟随方案、跨 Tag 数据库分库铁律，以及**第 15～31 课逐课独立跟随手册总索引**（每课一页：`guides/lessons/lesson-15.md` ～ `lesson-31.md`）。

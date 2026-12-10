@@ -321,21 +321,24 @@ export class DocumentSession {
     this.controllers.add(controller);
     const timeout = setTimeout(() => controller.abort(), options?.timeoutMs ?? 15000);
     try {
-      const response = await fetch(`/api/web/v1/${path}`, {
-        method,
-        cache: "no-store",
-        credentials: "same-origin",
-        signal: controller.signal,
-        headers:
-          method === "GET"
-            ? {}
-            : {
-                "Content-Type": "application/json",
-                "X-CSRF-Token": this.csrf,
-                ...(options?.durable ? { "X-Compass-Run-Version": "2" } : {}),
-              },
-        ...(method === "GET" ? {} : { body: JSON.stringify(body ?? {}) }),
-      });
+      const response = await fetch(
+        path.startsWith("memory/") ? `/api/${path}` : `/api/web/v1/${path}`,
+        {
+          method,
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal,
+          headers:
+            method === "GET"
+              ? {}
+              : {
+                  "Content-Type": "application/json",
+                  "X-CSRF-Token": this.csrf,
+                  ...(options?.durable ? { "X-Compass-Run-Version": "2" } : {}),
+                },
+          ...(method === "GET" ? {} : { body: JSON.stringify(body ?? {}) }),
+        },
+      );
       this.assertCurrent(generation);
       if (!response.ok) {
         const error = await response.json();

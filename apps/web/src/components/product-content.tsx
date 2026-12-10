@@ -1,6 +1,7 @@
 "use client";
 import type { PagePayload } from "@/contracts/page";
 import { OrganizationPages } from "@/features/organization/pages";
+import { MemoryListPage } from "@/features/personal-memory/memory-list-page";
 import { PersonalPages, GovernancePages } from "@/features/personal/pages";
 import { BoardsPage } from "@/features/boards/page";
 import { ReportsPage } from "@/features/reports/page";
@@ -22,8 +23,7 @@ import type { WorkflowAssetRef } from "@/client/analysis-run";
 import { isModelContract } from "@/contracts/model-contract";
 
 const memoryPageDescriptions: Record<string, string> = {
-  "my-memory": "你可以在分析对话中让 Compass 记住或忘记偏好。第 33 课开放个人记忆列表。",
-  "memory-candidates": "第 33 课开放候选列表，供你审阅从分析对话中提取的记忆。",
+  "memory-candidates": "当前记忆提炼保存在个人的「我的记忆」中。",
   "memory-memories": "第 35 课开放记忆治理，供管理员查看记忆的使用与清理记录。",
 };
 
@@ -49,7 +49,9 @@ export function ProductContent({ payload }: { payload: PagePayload }) {
   const { page, session } = payload;
   const { tenantId, workspaceId } = session.scope;
   const content =
-    page.id === "contextops" && tenantId && workspaceId ? (
+    page.id === "my-memory" ? (
+      <MemoryListPage session={session} />
+    ) : page.id === "contextops" && tenantId && workspaceId ? (
       <ContextOpsPage payload={payload} scope={{ tenantId, workspaceId }} />
     ) : page.id === "plugins-all" && tenantId && workspaceId ? (
       <PluginsPage payload={payload} scope={{ tenantId, workspaceId }} />
