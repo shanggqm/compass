@@ -27,10 +27,12 @@
   <code>uv 0.13</code> &nbsp;·&nbsp;
   <code>PostgreSQL 17 + pgvector</code> &nbsp;·&nbsp;
   <code>Redis 8</code> &nbsp;·&nbsp;
-  <code>最新检查点 L34</code>
+  <code>最新检查点 L35</code>
 </p>
 
 ---
+
+[第 35 课跟练](docs/guides/lessons/lesson-35.md) · `lesson-35-checkpoint-20261213`。从「管理与治理 → MemoryOps」追踪一次回答的记忆供给，核对 JEV 判别、授权修复、等价整合和主动遗忘回执。
 
 ## 核心文档目录
 
@@ -41,7 +43,7 @@
 | **总指南**   | [学员逐课跟随开发总指南](docs/guides/README.md)                                    | 选择跟练方式、查找各课资料，了解切换检查点时如何配置独立数据库                                                                           |
 | **前置 1**   | [第 14 课前完整环境搭建与系统跑通指南](docs/guides/pre-lesson-14-setup.md)         | 首次从空白环境配齐工具链、`.env` 安全密钥、PostgreSQL 应用库与 111,055 单零售库、模型接入及本地 Langfuse，跑通 `compass/L14-complete`    |
 | **前置 2**   | [模型供应商接入、路由与成本控制实战指南](docs/guides/model-providers.md)           | DeepSeek / OpenAI / 阿里云百炼 / OpenRouter / 兼容网关接入配方、自动路由、`text-embedding-3-small` 向量配置与全程 Token 成本控制         |
-| **分课手册** | [第 15～34 课逐课独立跟随手册](docs/guides/README.md#五第-1534-课独立跟随手册索引) | **每课 1 篇独立文档**（`docs/guides/lessons/lesson-15.md` ～ `lesson-34.md`），按序包含该课分支、`.env`、数据库迁移/SQL、SDD、实现与验收 |
+| **分课手册** | [第 15～35 课逐课独立跟随手册](docs/guides/README.md#五第-1535-课独立跟随手册索引) | **每课 1 篇独立文档**（`docs/guides/lessons/lesson-15.md` ～ `lesson-35.md`），按序包含该课分支、`.env`、数据库迁移/SQL、SDD、实现与验收 |
 
 ### 2. 数据初始化与单课运行说明
 
@@ -93,7 +95,7 @@
 | **第五篇（L15～L20）**     | `██████████` `6/6`  | ReAct 执行内核、Todo、Workflow、Sandbox、HITL、多副本调度                             | [L15～L20 独立手册](docs/guides/README.md#第五篇agent-核心与运行系统第-1520-课)                                                 |
 | **第六篇（L21～L26）**     | `██████████` `6/6`  | Context Runtime / PromptOps、经营语义、RAG、压缩、长任务、ContextOps                  | [L21～L26 独立手册](docs/guides/README.md#第六篇context语义与证据第-2126-课)                                                    |
 | **第七篇（L27～L31）**     | `██████████` `5/5`  | 20 工具 ACI 重构、插件市场与 Tool Search、渐进 Skill、自进化看板、MCP 网关与 MCP Apps | [L27～L31 独立手册](docs/guides/README.md#第七篇工具治理插件生态与场景-skill第-2731-课)                                         |
-| **第八～十篇（L32～L43）** | `███░░░░░░░` `3/12` | Memory 长期记忆（L32～L35）、EvalOps 受控发布（L36～L40）、系统集成演示（L41～L43）   | [L32～L34 独立手册](docs/guides/README.md#第八篇记忆系统第-32-课起) · [课程任务地图](https://shanggqm.github.io/compass/course) |
+| **第八～十篇（L32～L43）** | `████░░░░░░` `4/12` | Memory 长期记忆（L32～L35）、EvalOps 受控发布（L36～L40）、系统集成演示（L41～L43）   | [L32～L35 独立手册](docs/guides/README.md#第八篇记忆系统第-32-课起) · [课程任务地图](https://shanggqm.github.io/compass/course) |
 
 ---
 
@@ -178,7 +180,7 @@ pnpm dev -F mcp-gateway # 企业级 MCP 工具网关（8105）
 | `8100`  | Web / BFF     | 登录 <http://127.0.0.1:8100/login> · M0 演示 <http://127.0.0.1:8100/demo> |
 | `8101`  | Home 独立官网 | 课程文档、原型与随课技术方案 <http://127.0.0.1:8101>                      |
 | `8102`  | Agent API     | FastAPI 文档 <http://127.0.0.1:8102/docs>                                 |
-| `8103`  | Memory 服务   | 记忆读写、作用域检索和数据库就绪检查                                      |
+| `8103`  | Memory 服务   | 记忆读写、作用域检索、MemoryOps 治理与就绪检查                            |
 | `8104`  | 本地 Langfuse | 模型调用观测后台（按需开启）                                              |
 | `8105`  | MCP Gateway   | 企业级 MCP 工具网关                                                       |
 | `8110`  | Web E2E       | Playwright 浏览器测试保留端口                                             |

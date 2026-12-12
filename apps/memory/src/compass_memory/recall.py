@@ -37,7 +37,7 @@ COLUMNS = sql.SQL("""id, content, memory_type, scope_level, valid_from, valid_to
 
 
 LEXICAL_CANDIDATES = sql.SQL("""
-    SELECT id FROM (
+    SELECT id,exact FROM (
         SELECT id, created_at, strpos(lower(content),lower(%(query)s))>0 AS exact,
                (SELECT count(*) FROM unnest(%(terms)s::text[]) term
                 WHERE strpos(lower(content),term)>0) AS matched
@@ -109,6 +109,7 @@ class SearchTrace(BaseModel):
     vector_used: bool
     visible_expired_count: int
     candidates: list[Candidate]
+    channel_hits: dict[str, int] = Field(default_factory=dict)
 
 
 class HybridResults(BaseModel):
@@ -197,9 +198,13 @@ def hybrid_search(scope: Scope, body: HybridSearch, now: datetime) -> HybridResu
         params["types"] = [*params["types"], *LEGACY_PROFILE_LABELS]
     ranks: dict[UUID, dict[str, int]] = {}
 
+    exact_matches = set()
+
     def rank_channel(name, candidates):
         for rank, row in enumerate(candidates, 1):
             ranks.setdefault(row["id"], {})[name] = rank
+            if name == "lexical" and row["exact"]:
+                exact_matches.add(row["id"])
 
     with connect() as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -255,7 +260,12 @@ def hybrid_search(scope: Scope, body: HybridSearch, now: datetime) -> HybridResu
         degraded_reason="embedding_unavailable" if body.embedding is None else "",
     )
     if body.include_trace:
+        hits = {"exact": 0, "lexical": 0, "tag": 0, "vector": 0}
+        for item in selected:
+            for name in ranks[item.id]:
+                hits["exact" if name == "lexical" and item.id in exact_matches else name] += 1
         result.trace = SearchTrace(
+            channel_hits=hits,
             as_of=at,
             vector_used=body.embedding is not None,
             visible_expired_count=expired_count,

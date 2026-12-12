@@ -26,6 +26,7 @@ from compass_agent.context_ops.entities import (
 from compass_agent.context_ops.memory_trace import SearchSnapshot, SearchTrace
 from compass_agent.context_security.policy import derive_lineage
 from compass_agent.context_security.redactor import storage_value
+from compass_agent.memory.client import SearchDiagnostics
 from compass_agent.runtime.entities import AgentMessage
 
 active_capture: ContextVar[tuple | None] = ContextVar("contextops_capture", default=None)
@@ -142,6 +143,14 @@ class ContextOpsRecorder:
         self.queue = Queue(maxsize=capacity)
         self.closed = Event()
         self.errors = self.dropped = 0
+        self.memory_queue = Queue(maxsize=capacity)
+        self.memory_worker = None
+        self.memory_closed = Event()
+        if getattr(settings, "memory_api_url", None):
+            self.memory_worker = Thread(
+                target=self._project_memory, name="memory-audit", daemon=True
+            )
+            self.memory_worker.start()
         self.worker = Thread(target=self._consume, name="contextops-projection", daemon=True)
         self.worker.start()
 
@@ -159,7 +168,15 @@ class ContextOpsRecorder:
             security_fallback(payload.get("security_events", []), reason="queue_full")
 
     def submit_memory_search(
-        self, execution, trace, *, degraded_reason, embedding_ms, search_ms, tool_ms
+        self,
+        execution,
+        trace,
+        *,
+        degraded_reason,
+        embedding_ms,
+        search_ms,
+        tool_ms,
+        diagnostics=None,
     ):
         try:
             if self.closed.is_set():
@@ -174,6 +191,7 @@ class ContextOpsRecorder:
                 embedding_ms,
                 search_ms,
                 tool_ms,
+                SearchDiagnostics.model_validate(diagnostics) if diagnostics is not None else None,
             )
             self.queue.put_nowait(snapshot)
         except Full:
@@ -190,8 +208,47 @@ class ContextOpsRecorder:
             try:
                 if isinstance(args, SearchSnapshot):
                     args.persist(self.engine, self.settings)
+                    self._queue_memory(
+                        args.trusted,
+                        args.run_id,
+                        "search",
+                        "hybrid_search",
+                        "degraded" if args.degraded_reason else "ok",
+                        reason_code=args.degraded_reason or None,
+                        channel_hits=args.trace.channel_hits,
+                        latency_ms=args.tool_ms,
+                        event_key=f"{args.step_id}/{args.call_id}",
+                        hit_ids=[str(c.id) for c in args.trace.candidates if c.selected],
+                    )
                 else:
                     self.record(*args)
+                    if trace := args[3].get("memoryPreload"):
+                        personal_only = trace.get("sources", {}).get("recent") == "skipped"
+                        skipped = trace["status"] not in ("loaded", "empty") or (
+                            personal_only and not any(s["ids"] for s in trace["sections"].values())
+                        )
+                        unavailable = trace.get("sources", {}).get("memory") == "unavailable"
+                        self._queue_memory(
+                            args[0],
+                            args[1],
+                            "preload",
+                            "context_decision",
+                            "degraded" if unavailable else "skipped" if skipped else "ok",
+                            tokens=trace["tokens"],
+                            event_key=str(args[4] or args[2]),
+                            reason_code="memory_unavailable"
+                            if unavailable
+                            else "simple_qa"
+                            if personal_only
+                            else "route_skipped"
+                            if skipped
+                            else None,
+                            hit_ids=[
+                                i
+                                for section in trace["sections"].values()
+                                for i in section.get("ids", [])
+                            ][:30],
+                        )
             except Exception:
                 self.errors += 1
                 if not isinstance(args, SearchSnapshot):
@@ -202,12 +259,38 @@ class ContextOpsRecorder:
             finally:
                 self.queue.task_done()
 
+    def _queue_memory(self, *args, **fields):
+        if self.memory_worker is None:
+            return
+        try:
+            self.memory_queue.put_nowait((args, fields))
+        except Full:
+            logging.getLogger(__name__).warning("memory_audit_queue_full")
+
+    def _project_memory(self):
+        from compass_agent.memory.ops import project
+
+        while not self.memory_closed.is_set():
+            try:
+                args, fields = self.memory_queue.get(timeout=0.1)
+            except Empty:
+                continue
+            try:
+                project(self.settings, *args, **fields)
+            except Exception:
+                logging.getLogger(__name__).warning("memory_projection_unavailable")
+            finally:
+                self.memory_queue.task_done()
+
     def flush(self):
         self.queue.join()
 
     def close(self):
         self.closed.set()
         self.worker.join(timeout=5)
+        self.memory_closed.set()
+        if self.memory_worker:
+            self.memory_worker.join(timeout=2)
 
     def record(self, context, run_id, step_id, receipt, call_id=None, trace_id=None):
         payload = storage_value(receipt["contextOps"])

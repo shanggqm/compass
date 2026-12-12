@@ -42,3 +42,9 @@ pnpm db:apply-sql -F memory -- --from 0000 --to 0001_memory_foundation
 ## 个人档案
 
 `memory/main` 在 [0005 迁移](migrations/versions/0005_profile_document.py) 中把同一租户、工作区、用户的常驻姓名和称谓合成一份文字档案，旧条目留存版本关系。原有临时称谓保留有效期，作为有期限的偏好使用。先执行 `pnpm db:migrate -F memory` 或回放 [0004 到 0005 的增量 SQL](sql/upgrades/0004__0005_profile_document.sql)，再更新 Memory 和 Agent 并发布提示词。恢复至 0004 时先备份并停止新版写入；降级会将档案全文保存在个人偏好中。
+
+## MemoryOps 治理迁移
+
+本课从实际版本 `0005_profile_document` 升至 `0006_memoryops_governance`。先停止旧写入，使用 PostgreSQL 17 的 `pg_dump -Fc` 备份整个 Memory 库，在独立库执行 `pg_restore` 并核对版本和行数后执行 `pnpm db:migrate -F memory`。SQL 部署使用 `pnpm db:apply-sql -F memory -- --from 0005_profile_document --to 0006_memoryops_governance`。迁移保留撤销指纹，清空已删除条目的历史载荷。Memory 就绪后依次更新 Agent 和 Web。
+
+回退时先暂停写入并备份治理表。结构回退使用 `uv run --locked python apps/memory/scripts/database.py downgrade --from 0006_memoryops_governance --to 0005_profile_document`。回退将移除治理表和新增列，已发生的遗忘继续生效。灾难恢复应先隔离恢复库，再依据最新有效的删除回执重放删除并核验，最后切换流量。

@@ -2,6 +2,11 @@
 
 import asyncio
 import math
+from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from time import perf_counter
+from typing import Literal
 from uuid import UUID
 
 import httpx
@@ -20,6 +25,50 @@ INDEX = f"{MODEL}:{DIMENSIONS}:v1"
 
 class EmbeddingUnavailable(Exception):
     """Safe public failure reason, without credentials or provider response bodies."""
+
+
+EmbeddingStage = Literal["config", "provider", "validation"]
+EmbeddingFailure = Literal[
+    "timeout",
+    "unconfigured",
+    "config_error",
+    "provider_rejected",
+    "transport_error",
+    "invalid_response",
+]
+
+
+@dataclass
+class EmbeddingProbe:
+    """Task-local phase timings. No provider identifiers, inputs or responses."""
+
+    before_send: Callable[[], None]
+    stage: EmbeddingStage = "provider"
+    failure: EmbeddingFailure | None = None
+    elapsed_ms: dict[EmbeddingStage, int] = field(default_factory=dict)
+    since: float = field(default_factory=perf_counter)
+
+    def mark(self, stage: EmbeddingStage | None = None):
+        now = perf_counter()
+        if stage != "config":
+            self.elapsed_ms[self.stage] = round((now - self.since) * 1000)
+        self.since = now
+        if stage:
+            self.stage = stage
+
+
+active_embedding_probe: ContextVar[EmbeddingProbe | None] = ContextVar(
+    "embedding_probe", default=None
+)
+
+
+def valid_vector(vector) -> bool:
+    return (
+        isinstance(vector, list)
+        and len(vector) == DIMENSIONS
+        and all(type(value) in (float, int) and math.isfinite(value) for value in vector)
+        and any(vector)
+    )
 
 
 def _connection(engine, settings):
@@ -46,9 +95,16 @@ def _connection(engine, settings):
 
 
 async def embed(engine, settings, texts: list[str]) -> list[list[float]]:
+    probe = active_embedding_probe.get()
     try:
+        if probe:
+            probe.mark("config")
         url, headers = await asyncio.to_thread(_connection, engine, settings)
+        if probe:
+            probe.mark("provider")
         async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
+            if probe:
+                probe.before_send()
             response = await client.post(
                 url,
                 headers=headers,
@@ -61,18 +117,25 @@ async def embed(engine, settings, texts: list[str]) -> list[list[float]]:
             )
         if response.status_code != 200:
             raise EmbeddingUnavailable(f"openai_http_{response.status_code}")
+        if probe:
+            probe.mark("validation")
         result = response.json()
-        if result.get("model") != MODEL:
+        if not isinstance(result, dict) or result.get("model") != MODEL:
             raise EmbeddingUnavailable("openai_model_mismatch")
         rows = sorted(result["data"], key=lambda row: row["index"])
         vectors = [row["embedding"] for row in rows]
         if [r["index"] for r in rows] != list(range(len(texts))) or any(
-            len(v) != DIMENSIONS
-            or not all(isinstance(x, (float, int)) and math.isfinite(x) for x in v)
-            or not any(v)
-            for v in vectors
+            not valid_vector(v) for v in vectors
         ):
             raise EmbeddingUnavailable("invalid_openai_vectors")
         return vectors
-    except (httpx.HTTPError, KeyError, TypeError, ValueError, ModelError) as exc:
+    except (
+        httpx.HTTPError,
+        httpx.InvalidURL,
+        KeyError,
+        TypeError,
+        ValueError,
+        OverflowError,
+        ModelError,
+    ) as exc:
         raise EmbeddingUnavailable("embedding_connection_or_response_invalid") from exc

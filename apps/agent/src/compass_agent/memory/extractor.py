@@ -12,6 +12,7 @@ from compass_agent.context_runtime.source_access import require_run_sources
 from compass_agent.llm.policy import LogicalPolicy
 from compass_agent.memory.client import MemoryServiceClient
 from compass_agent.memory.grounding import grounded_trace, paired_excerpt, query_samples
+from compass_agent.memory.ops import emit, judge_write, observe
 from compass_agent.schemas import ChatMessage, GenerateInput
 
 logger = logging.getLogger(__name__)
@@ -90,14 +91,15 @@ async def extract(runtime, models, journal, trusted, answer):
     allowed = allowed_types(
         route[0], route[1], saved=journal.memory_saved, queries=journal.memory_has_query
     )
-    if not allowed:
-        return
     if not (await client.settings())["auto_extract_enabled"]:
         return
     await runtime.access.check(trusted)
     await asyncio.to_thread(
         require_run_sources, journal.store, journal.run_id, trusted, epoch=journal.epoch
     )
+    await observe(client, models, settings, trusted, journal, answer)
+    if not allowed or getattr(journal, "observe_only", False):
+        return
     prompt = await asyncio.to_thread(journal.prompt, PROMPT)
     samples = query_samples(journal)
     material = {
@@ -131,8 +133,30 @@ async def extract(runtime, models, journal, trusted, answer):
     if response.status != "completed":
         raise ValueError("extraction_incomplete")
     result = json.loads(response.text)
+    raw = result.get("items", []) if isinstance(result, dict) else result
+    if isinstance(raw, list):
+        trusted_candidates = []
+        for entry in raw:
+            if isinstance(entry, dict) and (
+                entry.get("source_type") in ("external_doc", "web_search", "untrusted_tool")
+                or any(
+                    str(ref).split(":")[0] in ("external_doc", "web_search", "untrusted_tool")
+                    for ref in (entry.get("evidence_refs") or [])
+                )
+            ):
+                await emit(
+                    client,
+                    journal.run_id,
+                    "extract",
+                    "write_gate",
+                    "rejected",
+                    reason_code="poison_blocked",
+                )
+            else:
+                trusted_candidates.append(entry)
+        raw = trusted_candidates
     ready = candidates(
-        result.get("items", []) if isinstance(result, dict) else result,
+        raw,
         allowed,
         journal.user_question,
         answer,
@@ -143,9 +167,16 @@ async def extract(runtime, models, journal, trusted, answer):
     await asyncio.to_thread(
         require_run_sources, journal.store, journal.run_id, trusted, epoch=journal.epoch
     )
+    await emit(
+        client, journal.run_id, "extract", "extract_candidates", "ok" if ready else "skipped"
+    )
     for item in ready:
+        extra, allowed = await judge_write(client, models, settings, trusted, journal.run_id, item)
+        if not allowed:
+            continue
         await client.write_candidate(
             item.model_dump(exclude={"evidence_refs"})
+            | extra
             | {
                 "scope_level": "user",
                 "source_run_id": str(journal.run_id),

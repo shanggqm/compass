@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from compass_agent.context_ops.crypto import SnapshotCipher
 from compass_agent.context_ops.entities import ContextSnapshot
-from compass_agent.memory.client import MemoryType
+from compass_agent.memory.client import MemoryType, SearchDiagnostics
 from compass_agent.schemas import TrustedContext
 
 Rank = Annotated[int, Field(ge=1, le=30)]
@@ -31,6 +31,9 @@ class Candidate(BaseModel):
 
 
 class SearchTrace(BaseModel):
+    channel_hits: dict[Literal["exact", "lexical", "tag", "vector"], int] = Field(
+        default_factory=dict
+    )
     as_of: AwareDatetime
     vector_used: bool
     visible_expired_count: int = Field(ge=0)
@@ -48,6 +51,7 @@ class SearchSnapshot:
     embedding_ms: int
     search_ms: int
     tool_ms: int
+    diagnostics: SearchDiagnostics | None = None
 
     def persist(self, engine, settings):
         if self.trusted.scope.kind != "tenant":
@@ -61,6 +65,8 @@ class SearchSnapshot:
             "tool_ms": self.tool_ms,
             "call_id": self.call_id,
         }
+        if self.diagnostics:
+            payload.update(self.diagnostics.model_dump(exclude_none=True))
         ciphertext, digest = SnapshotCipher(settings.compass_model_encryption_key).encrypt_json(
             payload
         )

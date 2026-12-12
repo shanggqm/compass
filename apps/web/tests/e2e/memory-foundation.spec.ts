@@ -26,27 +26,28 @@ test("记忆导航的三页在桌面和窄屏均可访问", async ({ page }) => 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
-    for (const [path, title, description] of [
-      [`${workspace}/admin/memory/candidates`, "记忆候选", "我的记忆"],
-      [`${workspace}/admin/memory/memories`, "记忆治理", "第 35 课"],
-    ] as const) {
-      await page.goto(path);
-      const placeholder = page.locator(".module-placeholder");
-      await expect(placeholder.getByRole("heading", { name: title })).toBeVisible();
-      await expect(placeholder).toContainText(description);
+    for (const [path, title] of [
+      ["overview", "总览与资产"],
+      ["trace", "全链路观测"],
+      ["improvements", "异常与改进"],
+    ]) {
+      await page.goto(`${workspace}/admin/memory/${path}`);
+      await expect(
+        page.locator(".memoryops").getByRole("heading", { name: title, exact: true }),
+      ).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,
       );
     }
   }
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${workspace}/admin/memory/memories`);
-  const candidates = page.getByRole("link", { name: "记忆候选", exact: true });
-  await candidates.focus();
-  await candidates.press("Enter");
-  await expect(page.locator(".module-placeholder h2")).toHaveText("记忆候选");
-  const links = page.getByRole("navigation", { name: "管理页签" }).getByRole("link");
-  await expect(links).toHaveCount(2);
+  for (const old of ["memories", "candidates"]) {
+    await page.goto(`${workspace}/admin/memory/${old}`);
+    await expect(page).toHaveURL(/admin\/memory\/overview$/);
+  }
+  const trace = page.getByRole("link", { name: "全链路观测", exact: true }).last();
+  await trace.focus();
+  await trace.press("Enter");
+  await expect(page.locator(".memoryops h2")).toHaveText("全链路观测");
 });
 
 test("普通 Chat 在新会话应用偏好与阶段例外，显式遗忘后退出召回", async ({ page }, testInfo) => {

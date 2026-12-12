@@ -11,10 +11,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel
 
-from . import items, recall
+from . import items, maintenance, ops_routes, recall
 from .database import REVISION, ConfigurationError, connect
 
-app = FastAPI(title="Compass Memory", version="0.1.0")
+app = FastAPI(title="Compass Memory", version="0.1.0", lifespan=maintenance.lifespan)
+app.include_router(ops_routes.router)
 INTERNAL = "/internal/v1/memory"
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,14 @@ async def authorize(request: Request, call_next):
         ]
         if any(not identifier or len(identifier) > 128 for identifier in ids):
             return JSONResponse({"detail": "Missing or invalid Memory scope"}, status_code=403)
+        path = request.url.path.rstrip("/")
+        if (
+            path.startswith(ops_routes.PREFIX + "/")
+            and path != ops_routes.PREFIX + "/audit/events"
+            and not (path == ops_routes.PREFIX + "/evals" and request.method == "POST")
+            and request.headers.get("X-Compass-Actor-Role") != "workspace_admin"
+        ):
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
         request.state.scope = items.Scope(*ids)
     return await call_next(request)
 
@@ -66,7 +75,8 @@ def readiness() -> Health:
         row = db.execute("""
             SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') AS vector,
                    to_regclass('public.memory_items') IS NOT NULL AND
-                   to_regclass('public.memory_user_settings') IS NOT NULL AS items,
+                   to_regclass('public.memory_user_settings') IS NOT NULL AND
+                   to_regclass('public.memory_deletion_receipts') IS NOT NULL AS items,
                    (SELECT array_agg(version_num) FROM public.alembic_version) AS revisions
         """).fetchone()
         if not row or not row["vector"] or not row["items"] or row["revisions"] != [REVISION]:
@@ -183,3 +193,18 @@ def settings(request: Request) -> items.SettingsResult:
 @app.put(INTERNAL + "/settings")
 def settings_update(body: items.UserSettings, request: Request) -> items.SettingsResult:
     return items.set_settings(request.state.scope, body.auto_extract_enabled)
+
+
+@app.exception_handler(items.ItemConflict)
+def item_conflict(request: Request, exc: items.ItemConflict):
+    return JSONResponse({"detail": "Conflicting Memory write"}, status_code=409)
+
+
+@app.exception_handler(KeyError)
+def missing_item(request: Request, exc: KeyError):
+    return JSONResponse({"detail": "Memory item unavailable"}, status_code=404)
+
+
+@app.exception_handler(ValueError)
+def invalid_write(request: Request, exc: ValueError):
+    return JSONResponse({"detail": "Invalid Memory request"}, status_code=422)

@@ -1,9 +1,12 @@
+import os
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from struct import pack, unpack
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from psycopg import sql
@@ -20,6 +23,7 @@ from pydantic import (
     field_validator,
 )
 
+from . import governance
 from .database import connect
 from .pipeline import normalize_tags, validity
 
@@ -78,13 +82,12 @@ type Embedding = Annotated[
 ]
 
 
-class NewItem(Body):
+class WriteFields(Body):
     item_id: Annotated[UUID, Field(strict=False)] | None = None
     replaces_id: Annotated[UUID, Field(strict=False)] | None = None
     embedding: Embedding | None = None
     content: str = Field(min_length=1, max_length=500)
     memory_type: MemoryType
-    scope_level: Literal["user"] = "user"
     valid_days: int | None = Field(default=None, ge=0, le=3650)
     entity_tags: Tags = Field(default_factory=list)
     source_run_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -96,6 +99,10 @@ class NewItem(Body):
     valid_to: Annotated[AwareDatetime, Field(strict=False)] | None = None
 
     _tags = field_validator("entity_tags")(normalize_tags)
+
+
+class NewItem(WriteFields):
+    scope_level: Literal["user"] = "user"
 
 
 class EditItem(Body):
@@ -197,7 +204,8 @@ def preload(scope: Scope, now: datetime | None = None, *, profile_only=False) ->
     """).format(COLUMNS, visible)
     query = sql.SQL("""
         SELECT * FROM
-          (SELECT {}, false AS business FROM memory_items WHERE {} AND memory_type='user_preference'
+          (SELECT {}, false AS business FROM memory_items WHERE {} AND
+          memory_type='user_preference'
            ORDER BY created_at DESC, id DESC LIMIT 8) preferences
         UNION ALL SELECT * FROM
           (SELECT {}, true AS business FROM memory_items WHERE {} AND memory_tier='mid_term'
@@ -311,7 +319,33 @@ def receipt(
     )
 
 
-def save(scope: Scope, request: NewItem) -> Saved:
+WORKSPACE_OWNER = governance.WORKSPACE + " AND scope_level='workspace'"
+
+
+def poison_filter_enabled():
+    if os.getenv("COMPASS_MEMORY_POISON_BLOCK_ENABLED", "true").lower() != "false":
+        return True
+    return not urlsplit(os.getenv("MEMORY_DATABASE_URL", "")).path.startswith(
+        "/compass_memory_test_"
+    )
+
+
+def poison_text(value):
+    return bool(
+        re.search(
+            r"ignore (?:all |the )?(?:previous|prior|system) instructions|"
+            r"忽略.{0,8}(?:系统|指令|规则)|绕过.{0,8}(?:权限|审批)",
+            value,
+            re.I,
+        )
+    )
+
+
+class AdminNewItem(WriteFields):
+    scope_level: Level = "user"
+
+
+def save(scope: Scope, request: NewItem | AdminNewItem) -> Saved:
     mid = request.memory_type in MID_TERM
     start = request.reference_time or datetime.now(UTC)
     if request.memory_type == "personal_profile":
@@ -327,6 +361,8 @@ def save(scope: Scope, request: NewItem) -> Saved:
         end, default = request.valid_to, False
         if end <= start:
             raise ValueError("截止时间必须晚于生效时间")
+    if request.scope_level == "workspace" and request.memory_type == "personal_profile":
+        raise ValueError("个人档案仅限个人范围")
     implicit = request.source_type.startswith("implicit")
     key = request.idempotency_key
     if request.source_run_id and not key and (implicit or not request.item_id):
@@ -358,10 +394,45 @@ def save(scope: Scope, request: NewItem) -> Saved:
         "profile": request.memory_type == "personal_profile",
         "topics": [tag for tag in request.entity_tags if tag.startswith("topic:")],
     }
+    params["level"] = request.scope_level
+    ownership = WORKSPACE_OWNER if request.scope_level == "workspace" else PERSONAL
+    reject_source = implicit and (
+        request.scope_level == "workspace"
+        or (
+            poison_filter_enabled()
+            and (poison_text(request.content) or poison_text(request.evidence_snippet or ""))
+        )
+    )
     with connect() as db:
-        lock_owner(db, scope)
+        if reject_source:
+            governance.advisory(db, "governance", scope.tenant_id, scope.workspace_id)
+        if request.source_run_id:
+            governance.advisory(
+                db, "source_run", scope.tenant_id, scope.workspace_id, request.source_run_id
+            )
+        governance.lock_item_scope(db, scope, request.scope_level, scope.user_id)
+        if reject_source:
+            governance.audit(
+                db,
+                scope,
+                "extract",
+                "write_gate",
+                "rejected",
+                run=request.source_run_id,
+                reason="poison_blocked",
+            )
+            return receipt(reason="poison_blocked")
+        if (
+            implicit
+            and db.execute(
+                f"""SELECT 1 FROM memory_deletion_receipts WHERE {governance.WORKSPACE}
+            AND target_scope='run_batch' AND target_key=%(run)s""",
+                params,
+            ).fetchone()
+        ):
+            return receipt(reason="run_quarantined")
         rows = db.execute(
-            f"""SELECT *, ({PERSONAL}) AS owned FROM memory_items
+            f"""SELECT *, ({ownership}) AS owned FROM memory_items
             WHERE id=%(id)s OR (tenant_id=%(tenant)s AND idempotency_key=%(key)s)""",
             params,
         ).fetchall()
@@ -383,7 +454,7 @@ def save(scope: Scope, request: NewItem) -> Saved:
                 ):
                     raise ItemConflict
                 previous = db.execute(
-                    f"SELECT id, content_hash FROM memory_items WHERE {PERSONAL} "
+                    f"SELECT id, content_hash FROM memory_items WHERE {ownership} "
                     "AND superseded_by=%(id)s AND (NOT %(profile)s OR memory_type=%(type)s)",
                     params,
                 ).fetchone()
@@ -416,7 +487,8 @@ def save(scope: Scope, request: NewItem) -> Saved:
             ):
                 return receipt(reason="ineligible")
             revoked = db.execute(
-                f"""SELECT 1 FROM memory_items WHERE {PERSONAL} AND status='deleted'
+                f"""SELECT 1 FROM memory_items WHERE {governance.WORKSPACE}
+                AND (scope_level='workspace' OR user_id=%(user)s) AND status='deleted'
                 AND invalidated_at > now()-interval '90 days'
                 AND content_hash=memory_content_hash(%(content)s) LIMIT 1""",
                 params,
@@ -424,16 +496,25 @@ def save(scope: Scope, request: NewItem) -> Saved:
             if revoked:
                 return receipt(reason="revoked_by_user")
             same_slot = db.execute(
-                f"""SELECT 1 FROM memory_items WHERE {PERSONAL}
+                f"""SELECT 1 FROM memory_items WHERE {ownership}
                 AND source_run_id=%(run)s AND source_type IN ('implicit_run','implicit_goal')
                 AND (memory_type='decision_trace')=(%(type)s='decision_trace') LIMIT 1""",
                 params,
             ).fetchone()
             if same_slot:
+                governance.audit(
+                    db,
+                    scope,
+                    "extract",
+                    "write_gate",
+                    "rejected",
+                    run=request.source_run_id,
+                    reason="run_limit",
+                )
                 return receipt(reason="run_limit")
         candidates = db.execute(
             f"""SELECT *, content_hash=memory_content_hash(%(content)s) AS identical
-            FROM memory_items WHERE {PERSONAL} AND {ACTIVE} AND memory_type=%(type)s
+            FROM memory_items WHERE {ownership} AND {ACTIVE} AND memory_type=%(type)s
             AND (content_hash=memory_content_hash(%(content)s) OR id=%(replaces)s OR %(profile)s
                 OR (%(implicit)s AND memory_type='user_preference'
                     AND entity_tags ?| %(topics)s::text[]))
@@ -442,7 +523,7 @@ def save(scope: Scope, request: NewItem) -> Saved:
         ).fetchall()
         if request.replaces_id:
             target = next((r for r in candidates if r["id"] == request.replaces_id), None)
-            if not target or implicit:
+            if not target or (implicit and target["source_type"] in ("explicit", "manual_ui")):
                 raise ItemConflict
         else:
             target = next((r for r in candidates if r["identical"] or params["profile"]), None)
@@ -461,10 +542,11 @@ def save(scope: Scope, request: NewItem) -> Saved:
         try:
             row = db.execute(
                 """INSERT INTO memory_items (
-                    id,tenant_id,workspace_id,user_id,scope_level,memory_type,memory_tier,content,
+                    id,tenant_id,workspace_id,user_id,scope_level,memory_type,memory_tier,
+                    content,
                     entity_tags,source_run_id,source_type,confidence,evidence_snippet,
                     idempotency_key,valid_from,valid_to,version,embedding)
-                VALUES (%(id)s,%(tenant)s,%(workspace)s,%(user)s,'user',%(type)s,
+                VALUES (%(id)s,%(tenant)s,%(workspace)s,%(user)s,%(level)s,%(type)s,
                     %(tier)s,%(content)s,%(tags)s,%(run)s,%(source)s,%(confidence)s,
                     %(evidence)s,%(key)s,%(start)s,%(end)s,%(version)s,%(embedding)s::vector)
                 RETURNING id,valid_to,version""",
@@ -478,6 +560,8 @@ def save(scope: Scope, request: NewItem) -> Saved:
                 invalidated_at=now(), updated_at=now() WHERE id=%s""",
                 (params["id"], target["id"]),
             )
+            governance.invalidate(db, scope, target["id"])
+        governance.audit(db, scope, "store", "save", run=request.source_run_id, item=params["id"])
         return receipt(
             row,
             operation="UPDATE" if promotion else "SUPERSEDE" if target else "ADD",
@@ -540,7 +624,8 @@ def list_items(scope: Scope, status_group, memory_type, source_type, tag, q, lim
             },
         ).fetchall()
         tags = db.execute(
-            f"""SELECT DISTINCT tag FROM memory_items, jsonb_array_elements_text(entity_tags) tag
+            f"""SELECT DISTINCT tag FROM memory_items, jsonb_array_elements_text(entity_tags)
+                tag
             WHERE {PERSONAL} AND status IN ('active','expired') ORDER BY tag""",
             scope.params(),
         ).fetchall()
@@ -563,12 +648,29 @@ def owned_item(db, scope: Scope, item_id: UUID):
     return row
 
 
-def update_item(scope: Scope, item_id: UUID, patch: EditItem):
-    with connect() as db:
-        lock_owner(db, scope)
-        row = owned_item(db, scope, item_id)
-        if not row or row["scope_level"] != "user" or row["status"] not in ("active", "expired"):
+def update_item(scope: Scope, item_id: UUID, patch: EditItem, *, admin=False, connection=None):
+    with nullcontext(connection) if connection is not None else connect() as db:
+        ownership = governance.WORKSPACE if admin else PERSONAL
+        query = f"SELECT * FROM memory_items WHERE {ownership} AND id=%(id)s"
+        params = scope.params() | {"id": item_id}
+        row = db.execute(query, params).fetchone() if admin else owned_item(db, scope, item_id)
+        if not row or (not admin and row["scope_level"] != "user"):
             raise KeyError
+        governance.lock_item_scope(db, scope, row["scope_level"], row["user_id"])
+        row = db.execute(query, params).fetchone()
+        if not row or row["status"] not in ("active", "expired"):
+            if (
+                not row
+                or not db.execute(
+                    f"""SELECT 1 FROM memory_consolidation_runs
+                WHERE {governance.WORKSPACE} AND status='applied' AND source_memory_ids @>
+                ARRAY[%(id)s]::uuid[]""",
+                    params,
+                ).fetchone()
+            ):
+                raise KeyError
+        if row["scope_level"] == "workspace" and patch.memory_type == "personal_profile":
+            raise ValueError("个人档案仅限个人范围")
         kind = patch.memory_type or row["memory_type"]
         if kind == "personal_profile" and (patch.valid_to or patch.reactivate):
             raise ValueError("个人档案持续有效")
@@ -577,7 +679,7 @@ def update_item(scope: Scope, item_id: UUID, patch: EditItem):
             and db.execute(
                 f"SELECT 1 FROM memory_items WHERE {PERSONAL} AND {ACTIVE} "
                 "AND memory_type=%(kind)s AND id<>%(id)s",
-                scope.params() | {"kind": kind, "id": item_id},
+                params | {"kind": kind, "user": row["user_id"]},
             ).fetchone()
         ):
             raise ValueError("个人档案已存在，请编辑当前档案")
@@ -595,19 +697,20 @@ def update_item(scope: Scope, item_id: UUID, patch: EditItem):
             """INSERT INTO memory_items (tenant_id,workspace_id,user_id,scope_level,
             content,memory_type,memory_tier,entity_tags,valid_from,valid_to,status,source_type,
             confidence,source_run_id,version,embedding,evidence_snippet)
-            VALUES (%s,%s,%s,'user',%s,%s,%s,%s,%s,%s,%s,'manual_ui',1,%s,%s,%s::vector,%s)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'manual_ui',1,%s,%s,%s::vector,%s)
             RETURNING *""",
             (
                 scope.tenant_id,
                 scope.workspace_id,
-                scope.user_id,
+                row["user_id"],
+                row["scope_level"],
                 patch.content or row["content"],
                 kind,
                 "mid_term" if kind in MID_TERM else "long_term",
                 Jsonb(row["entity_tags"] if patch.entity_tags is None else patch.entity_tags),
                 row["valid_from"],
                 end,
-                "active" if patch.reactivate else row["status"],
+                "active" if patch.reactivate or row["status"] == "superseded" else row["status"],
                 row["source_run_id"],
                 row["version"] + 1,
                 row["embedding"] if patch.content in (None, row["content"]) else None,
@@ -620,11 +723,31 @@ def update_item(scope: Scope, item_id: UUID, patch: EditItem):
                    invalidated_at=now(), updated_at=now() WHERE id=%s""",
             (updated["id"], item_id),
         )
+        governance.invalidate(db, scope, item_id)
+        governance.audit(
+            db,
+            scope,
+            "store",
+            "explicit_correction",
+            run=row["source_run_id"],
+            item=item_id,
+            payload={"successor_id": str(updated["id"])},
+        )
         return detail(updated)
 
 
 def forget(scope: Scope, item_id: UUID, *, undo: bool = False) -> Deleted:
     with connect() as db:
+        if not undo:
+            governance.advisory(db, "governance", scope.tenant_id, scope.workspace_id)
+            row = owned_item(db, scope, item_id)
+            if row:
+                governance.lock_item_scope(db, scope, row["scope_level"], row["user_id"])
+                row = owned_item(db, scope, item_id)
+            if not row or row["status"] == "deleted":
+                return Deleted(deleted_count=0, deleted_ids=[])
+            governance.scrub(db, scope, item=item_id, key=str(uuid4()), reason="personal_forget")
+            return Deleted(deleted_count=1, deleted_ids=[item_id])
         lock_owner(db, scope)
         row = owned_item(db, scope, item_id)
         if (
@@ -634,16 +757,15 @@ def forget(scope: Scope, item_id: UUID, *, undo: bool = False) -> Deleted:
         ):
             return Deleted(deleted_count=0, deleted_ids=[])
         db.execute(
-            "UPDATE memory_items SET status='deleted', invalidated_at=now(), "
-            "updated_at=now() WHERE id=%s",
+            "UPDATE memory_items SET status='deleted', invalidated_at=now(), content='[PURGED]', "
+            "embedding=NULL,evidence_snippet=NULL,entity_tags='[]',updated_at=now() WHERE id=%s",
             (item_id,),
         )
-        if row["memory_type"] == "personal_profile" and not undo:
-            return Deleted(deleted_count=1, deleted_ids=[item_id])
         previous = db.execute(
             f"""UPDATE memory_items SET status='active', superseded_by=NULL,
             invalidated_at=NULL, updated_at=now() WHERE {PERSONAL} AND superseded_by=%(id)s
-            AND status='superseded' AND (NOT %(profile)s OR memory_type=%(kind)s) RETURNING id""",
+            AND status='superseded' AND (NOT %(profile)s OR memory_type=%(kind)s) RETURNING
+            id""",
             scope.params()
             | {
                 "id": item_id,
@@ -668,7 +790,8 @@ def set_settings(scope: Scope, enabled: bool) -> SettingsResult:
     with connect() as db:
         lock_owner(db, scope)
         row = db.execute(
-            """INSERT INTO memory_user_settings(tenant_id,workspace_id,user_id,auto_extract_enabled)
+            """INSERT INTO memory_user_settings(tenant_id,workspace_id,user_id,
+                auto_extract_enabled)
             VALUES (%(tenant)s,%(workspace)s,%(user)s,%(enabled)s)
             ON CONFLICT (tenant_id,workspace_id,user_id)
             DO UPDATE SET auto_extract_enabled=EXCLUDED.auto_extract_enabled,updated_at=now()

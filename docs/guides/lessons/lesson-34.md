@@ -1,6 +1,6 @@
 # 第 34 课 · 多源记忆的自适应检索与应用
 
-[上一课](lesson-33.md) · [逐课指南](../README.md)
+[上一课](lesson-33.md) · [逐课指南](../README.md) · [下一课 · MemoryOps](lesson-35.md)
 
 本课在第 32、33 课的分层记忆架构与双轨写入基础上，落地 **Agentic Search 主导、Workflow Search 下沉为复合工具、Runtime 负责确定性基础供给与治理** 的记忆检索与应用链路。主 Agent 可通过极简双只读工具 `memory_search` 与 `memory_get` 自主按需检索并回溯原始证据与版本链；Runtime 收敛路径 A 预加载（`≤ 2000 Tokens`、User Role、支持个人档案文档与简单系统问答跳过）；Memory 服务下沉前置硬过滤与词法 / 标签 / `pgvector` 1024 维 HNSW 正交三路 RRF 混合重排，并配套 Retail v2 与 10 Case A/B 对照评测。本课涉及 `apps/memory`（`memory/main` 升至 `0005`）、`apps/agent`（`agent/main` 升至 `0025`）与 `apps/web`（ContextOps BFF 与模型适配器前端）；起步基线 `lesson-33-checkpoint-20261210`，参考标签 `lesson-34-checkpoint-20261211`。
 

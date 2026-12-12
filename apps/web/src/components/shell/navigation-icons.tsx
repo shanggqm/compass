@@ -51,7 +51,7 @@ export const governanceIcons: Record<string, NavigationIconName> = {
   runs: "play",
   quality: "check",
   security: "shield",
-  memory: "book",
+  memoryops: "book",
   organization: "users",
   platform: "shield",
 };

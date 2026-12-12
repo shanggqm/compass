@@ -126,6 +126,7 @@ class RecentPrompts:
                 try:
                     cached = json.loads(self.cache.get(key) or "{}")
                     if isinstance(cached, dict) and cached.get("version") == signature:
+                        self.measure(context, len(cached["items"]), True)
                         return self._focus(cached["items"], current_run)
                 except (RedisError, KeyError, ValueError, TypeError):
                     pass
@@ -153,7 +154,37 @@ class RecentPrompts:
             )
         except RedisError:
             logger.debug("recent_prompts.redis_bypass", exc_info=False)
+        self.measure(context, len(items), False)
         return self._focus(items, current_run)
+
+    def measure(self, context, size, hit):
+        from datetime import UTC, datetime
+
+        workspace = f"{context.scope.tenant_id}:{context.scope.workspace_id}"
+        key = f"compass:recent_metrics:{workspace}:{datetime.now(UTC).date()}"
+        try:
+            pipe = self.cache.pipeline()
+            pipe.hincrby(key, "reads", 1)
+            pipe.hincrby(key, "hits", int(hit))
+            pipe.hset(key, str(context.actor_user_id), min(size, 12))
+            pipe.expire(key, 172800)
+            pipe.execute()
+        except (RedisError, AttributeError):
+            pass
+
+    def stats(self, context):
+        from datetime import UTC, datetime
+
+        workspace = f"{context.scope.tenant_id}:{context.scope.workspace_id}"
+        key = f"compass:recent_metrics:{workspace}:{datetime.now(UTC).date()}"
+        data = self.cache.hgetall(key)
+        reads = int(data.pop("reads", 0))
+        hits = int(data.pop("hits", 0))
+        return {
+            "mean_size": sum(int(v) for v in data.values()) / len(data) if data else None,
+            "cache_hit_rate": hits / reads if reads else None,
+            "users": len(data),
+        }
 
     @staticmethod
     def _focus(items, current_run):

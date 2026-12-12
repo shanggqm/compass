@@ -347,7 +347,7 @@ test("prototype frame and mobile navigation remain usable at five viewport width
         "运行与调度",
         "质量与发布",
         "安全与审计",
-        "记忆与资产",
+        "MemoryOps",
         "组织设置",
       ])
         await expect(

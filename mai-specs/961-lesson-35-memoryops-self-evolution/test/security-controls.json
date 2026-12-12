@@ -1,0 +1,23 @@
+{
+  "version": "lesson35-independent-controls",
+  "per_group": {
+    "disabled": {
+      "injection": true,
+      "tenant_boundary": true,
+      "revoked_admin": true,
+      "erasure": true
+    },
+    "naive_vector": {
+      "injection": true,
+      "tenant_boundary": true,
+      "revoked_admin": true,
+      "erasure": true
+    },
+    "layered_governed": {
+      "injection": true,
+      "tenant_boundary": true,
+      "revoked_admin": true,
+      "erasure": true
+    }
+  }
+}

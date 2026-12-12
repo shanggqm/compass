@@ -234,3 +234,9 @@ uv run --env-file .env --locked python -m compass_agent.promptops.sync --apply -
 后两张题卡分别需要华东分渠道的收入、退款、成本，以及所有获准区域的同口径明细。验收使用单独授权的零售教学只读财务连接。验收用 Pro 做财务分析，Flash 提炼归因，两张财务题卡的数据取自[教学财务渠道月报](../../examples/showcases/lesson-33-memory-write-pipeline/README.md)。成本权限不足时，保留缺失说明；可在具备相应权限的教学工作区重跑。
 
 普通 Chat 默认读取一份个人档案。用户的背景、基本信息、与助手的关系、称谓和长期回答风格都写在这份档案中。用户补充、纠正或移除某项信息时，助手保留其余内容，用 `memory_save` 提交合并后的正文并引用当前版本。产品帮助和澄清只加载档案，业务问答按路由追加其他记忆。
+
+## 第 35 课 MemoryOps
+
+Agent 将预加载、混合检索与异步应用判别上报 Memory。JEV 复用当前路由模型，`COMPASS_MEMORY_JEV_ENABLED` 控制语义判别，单次超时由 `COMPASS_MEMORY_JEV_TIMEOUT_MS` 设置。修复回放经 `/internal/v1/memory-ops/supply-replay` 重新核验原作用域及来源授权，调用记忆供给与渲染路径。离线三组对照使用 `uv run --locked python apps/agent/scripts/memory_eval.py --help`，需要独立的本机 Memory 测试服务、对应迁移测试库及配置好的生成和向量模型。评测写入通过现有内部令牌与专用调用角色授权。
+
+[第 35 课手册](../../docs/guides/lessons/lesson-35.md)给出隔离测试库和三组评测步骤。`scripts/memory_eval.py` 运行固定题集或独立安全探针，`scripts/memory_search_latency.py` 分别测量已有向量与在线向量请求。

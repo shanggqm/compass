@@ -45,6 +45,39 @@ test("lesson 33 supplies offline designs, prototype styling and both original di
   }
 });
 
+test("lesson 35 opens the technical design first and includes a standalone MemoryOps prototype", async () => {
+  const lesson = lessons.find((item) => item.number === 35);
+  assert.deepEqual(
+    lesson.artifacts.map((item) => item.id),
+    ["technical-design", "ui-prototype", "sdd-retrospective"],
+  );
+  const [design, prototype] = lesson.artifacts;
+  assert.equal(design.markdown.href, "/resources/lessons/35/technical-design.md");
+  for (const item of [design, prototype]) {
+    const html = await readFile(path.resolve(app, "../..", item.source), "utf8");
+    assert.doesNotMatch(html, /<script\b[^>]*\bsrc=|<link\b[^>]*\brel="stylesheet"/i);
+    if (item === design) {
+      assert.match(html, /class="lesson-controls"/);
+      assert.match(html, /class="diagram-stage"[^>]*>\s*<svg/);
+      const diagram = lesson.assets.find((asset) =>
+        asset.href.endsWith("/memoryops-architecture.svg"),
+      );
+      assert.equal(diagram.href, "/resources/lessons/35/memoryops-architecture.svg");
+      const svg = await readFile(path.resolve(app, "../..", diagram.source), "utf8");
+      const markdown = await readFile(path.resolve(app, "../..", design.markdown.source), "utf8");
+      assert.ok(markdown.includes(`](${path.basename(diagram.href)})`));
+      const data = html.match(
+        /<script type="application\/json" id="document-data">([\s\S]*?)<\/script>/,
+      );
+      assert.ok(data, "The offline reader should include the diagram source");
+      assert.equal(JSON.parse(data[1]).codes[0].trim(), svg.trim());
+    } else {
+      assert.match(html, /\.app-shell\s*\{/);
+      assert.match(html, /data-pstate="purge-confirm"/);
+    }
+  }
+});
+
 for (const lesson of lessons) {
   test(`lesson ${lesson.number} editions exist and are included in cache inputs`, async () => {
     const turbo = JSON.parse(await readFile(path.join(app, "turbo.json"), "utf8"));

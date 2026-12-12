@@ -39,6 +39,7 @@
 
 | 需求 | 标题                                                                                        | 规格     | 优先级 | 说明                                                                                                                    |
 | ---- | ------------------------------------------------------------------------------------------- | -------- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
+| 961 | [第 35 课｜MemoryOps](961-lesson-35-memoryops-self-evolution/BRIEF.md) | standard | P1 | 记忆运维台、六环节观测与 JEV 判别，整合、回滚、到期与主动遗忘。[跟练](../docs/guides/lessons/lesson-35.md) · [随课资料](961-lesson-35-memoryops-self-evolution/learning-materials/README.md) |
 | 963 | [第 33 课｜可信记忆写入与演化](963-lesson-33-memory-write-pipeline/BRIEF.md) | standard | P1 | AC-01～04、个人设置页及四张普通 Chat 题卡通过。已核对后台归档、撤销恢复与全国七区财务结果。 |
 | 964 | [第 32 课｜Memory 分层架构与独立服务边界](964-lesson-32-memory-layered-architecture/BRIEF.md) | standard | P1 | AC-01～07 通过。普通 Chat 四轮 177.981 秒，已验证个人隔离和逐条共享确认。 |
 | 966 | [第 30 课｜DataAgent 场景 Skill（下）：脚本协同、文件自进化与高管看板报告构建](966-lesson-30-self-evolving-dashboard-skill/BRIEF.md) | standard | P1 | 点亮 Web「看板」与「报告空间」，搭建声明式 DashboardSpec 看板报告资产引擎，升级 Skill 运行时支持沙箱只读挂载 scripts/ 硬校验与工作区 learned/ 受控文件自进化，交付「高管经营看板与深度复盘报告构建 Skill」。 |

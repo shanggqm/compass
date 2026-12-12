@@ -22,10 +22,7 @@ import { SecurityAlertsPage } from "@/features/security/alerts-page";
 import type { WorkflowAssetRef } from "@/client/analysis-run";
 import { isModelContract } from "@/contracts/model-contract";
 
-const memoryPageDescriptions: Record<string, string> = {
-  "memory-candidates": "当前记忆提炼保存在个人的「我的记忆」中。",
-  "memory-memories": "第 35 课开放记忆治理，供管理员查看记忆的使用与清理记录。",
-};
+import { MemoryOpsPage } from "@/features/memoryops/page";
 
 function workflowSelection(viewKey: string) {
   const query = new URL(viewKey, "https://compass.local").searchParams;
@@ -51,6 +48,13 @@ export function ProductContent({ payload }: { payload: PagePayload }) {
   const content =
     page.id === "my-memory" ? (
       <MemoryListPage session={session} />
+    ) : page.section === "memoryops" && tenantId && workspaceId ? (
+      <MemoryOpsPage
+        key={payload.viewKey}
+        viewKey={payload.viewKey}
+        page={page.id}
+        scope={{ tenantId, workspaceId }}
+      />
     ) : page.id === "contextops" && tenantId && workspaceId ? (
       <ContextOpsPage payload={payload} scope={{ tenantId, workspaceId }} />
     ) : page.id === "plugins-all" && tenantId && workspaceId ? (
@@ -102,10 +106,8 @@ export function ProductContent({ payload }: { payload: PagePayload }) {
         </div>
         <span className="status status-muted">待接入</span>
         <h2>{page.title}</h2>
-        <p>{memoryPageDescriptions[page.id] ?? `${page.title}功能将在后续版本开放。`}</p>
-        {!memoryPageDescriptions[page.id] && (
-          <p className="muted">页面框架已就绪，当前暂无业务内容。</p>
-        )}
+        <p>{page.title}功能将在后续版本开放。</p>
+        <p className="muted">页面框架已就绪，当前暂无业务内容。</p>
       </section>
     ) : page.section === "organization" ||
       ["platform-tenants", "workspaces", "access"].includes(page.id) ? (

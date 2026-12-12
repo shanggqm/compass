@@ -1,10 +1,12 @@
 # 工程文档
 
+[第 35 课 · MemoryOps](guides/lessons/lesson-35.md) · 起点 `lesson-34-checkpoint-20261211` · 目标 `lesson-35-checkpoint-20261213`。
+
 [第 34 课 · 多源记忆的自适应检索与应用](guides/lessons/lesson-34.md) · 起点 `lesson-33-checkpoint-20261210` · 目标 `lesson-34-checkpoint-20261211`。
 
 ## 学员实践与逐课跟随指南（总—分结构）
 
-- **[学员逐课跟随开发总指南](guides/README.md)**（总入口）：厘清三个信息源分工、两种跟随方案、跨 Tag 数据库分库铁律，以及**第 15～34 课逐课独立跟随手册总索引**（每课一页：`guides/lessons/lesson-15.md` ～ `lesson-34.md`）。
+- **[学员逐课跟随开发总指南](guides/README.md)**（总入口）：厘清三个信息源分工、两种跟随方案、跨 Tag 数据库分库铁律，以及**第 15～35 课逐课独立跟随手册总索引**（每课一页：`guides/lessons/lesson-15.md` ～ `lesson-35.md`）。
 - **[第 14 课前完整环境搭建与系统跑通指南](guides/pre-lesson-14-setup.md)**（前置 1）：软件环境、`.env` 安全密钥、PostgreSQL 应用库与 111,055 单零售业务库、模型接入与第 14 课本地 Langfuse 观测，跑通 `compass/L14-complete` 基线。
 - **[模型供应商接入、路由与成本控制实战指南](guides/model-providers.md)**（前置 2）：主流国内外模型与兼容网关配置配方、自动路由、`text-embedding-3-small` 向量检索配置与省钱选模策略。
 

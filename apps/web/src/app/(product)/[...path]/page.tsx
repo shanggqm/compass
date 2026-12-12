@@ -4,6 +4,7 @@ import { execute } from "@/server/composition";
 import { authConfiguration } from "@/server/platform/config";
 import { ApplicationError } from "@/server/platform/errors";
 import { pagePayloadSchema } from "@/contracts/page-schema";
+import { memoryRunId } from "@/contracts/memory-ops";
 import { pageQuery, auditFilter, uuid } from "@/contracts/web";
 import { ProductPage, ProductError } from "@/components/product-page";
 import type { PagePayload } from "@/contracts/page";
@@ -66,6 +67,11 @@ export default async function Page({
         "toLocal",
       ]);
       const pageId = matchPage(path)?.page.id;
+      if (pageId === "memoryops-trace") {
+        allowed.add("run");
+        if (search.run !== undefined && !memoryRunId.test(String(search.run)))
+          throw new ApplicationError("validation_failed", "任务编号无效。");
+      }
       if (pageId === "contextops") {
         for (const key of ["session", "run", "run_id"]) {
           allowed.add(key);

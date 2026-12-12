@@ -334,7 +334,7 @@ def test_personal_evolution_and_retries(owned_database):
         "evidence_snippet": "用户原话",
     }
     assert write("以后先看全国", **implicit).rejected_reason == "authority_protected"
-    assert items.forget(scope, new.memory_id).restored_id == old.memory_id
+    assert items.forget(scope, new.memory_id).restored_id is None
     assert write("我只管华东区，先给动作清单", **implicit).rejected_reason == "revoked_by_user"
     again = write("我只管华东区，先给动作清单")
     assert again.saved and again.memory_id != new.memory_id
@@ -390,8 +390,8 @@ def test_explicit_promotion_and_historical_chat_undo(owned_database):
     )
     assert items.forget(scope, repeated.memory_id, undo=True).deleted_count == 0
     assert edited.version == repeated.version + 1 and edited.source_type == "manual_ui"
-    assert items.forget(scope, edited.id).restored_id == repeated.memory_id
-    assert items.forget(scope, repeated.memory_id).restored_id == implicit_id
+    assert items.forget(scope, edited.id).restored_id is None
+    assert items.forget(scope, repeated.memory_id).deleted_count == 0
 
 
 def test_independent_facts_and_cursor_tags(owned_database):

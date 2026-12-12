@@ -18,6 +18,7 @@ from compass_memory.database import (
     FOUNDATION,
     HYBRID,
     MIGRATOR,
+    PROFILE_DOCUMENT,
     PROFILE_FIELDS,
     REVISION,
     RUNTIME,
@@ -30,13 +31,14 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parents[1] / "db/main"
-REVISIONS = ("0000", FOUNDATION, EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION)
+REVISIONS = ("0000", FOUNDATION, EVOLUTION, HYBRID, PROFILE_FIELDS, PROFILE_DOCUMENT, REVISION)
 FEATURE = {
     FOUNDATION: "964",
     EVOLUTION: "963",
     HYBRID: "962",
     PROFILE_FIELDS: "personal-profile",
-    REVISION: "profile-document",
+    PROFILE_DOCUMENT: "profile-document",
+    REVISION: "961",
 }
 
 
@@ -146,7 +148,8 @@ def render_sql(start: str, target: str) -> str:
     header = (
         f"-- memory/main | Feature {feature} | {start} -> {target} | PostgreSQL 17 + pgvector\n"
     )
-    if start == FOUNDATION:
+    # Preserve the exact bytes of earlier upgrades while trimming the new increment.
+    if start in (FOUNDATION, PROFILE_DOCUMENT):
         body = body.rstrip()
     return header + "\n".join(line.rstrip() for line in body.splitlines()) + "\n"
 
@@ -162,18 +165,18 @@ def deliveries() -> dict[Path, str]:
     manifest = {
         "owner": "memory/main",
         "feature": FEATURE[REVISION],
-        "from": PROFILE_FIELDS,
+        "from": PROFILE_DOCUMENT,
         "to": REVISION,
         "engine": "PostgreSQL 17 + pgvector",
         "tool": f"Alembic {alembic.__version__}",
         "sources": {str(source(r)): digest((ROOT / source(r)).read_bytes()) for r in REVISIONS[1:]},
         "files": {name: digest(content.encode()) for name, content in outputs.items()},
         "generate": "pnpm db:sql -F memory",
-        "apply": f"pnpm db:apply-sql -F memory -- --from {PROFILE_FIELDS} --to {REVISION}",
+        "apply": f"pnpm db:apply-sql -F memory -- --from {PROFILE_DOCUMENT} --to {REVISION}",
         "prerequisites": "provisioned memory/main, pgvector and dedicated roles",
         "transaction": "one managed transaction guarded by a PostgreSQL advisory lock",
-        "dataImpact": "merges permanent profile fields per owner; retains history",
-        "recovery": "downgrade keeps the complete profile text as a personal preference",
+        "dataImpact": "adds governance records and version-chain scrubbing",
+        "recovery": "back up governance tables before downgrade; preserve tombstones",
     }
     outputs["manifest.json"] = json.dumps(manifest, indent=2) + "\n"
     return {ROOT / "sql" / name: content for name, content in outputs.items()}
@@ -215,8 +218,18 @@ def version(connection: Connection) -> str:
     ).all()
     revision = ledger[0][0] if len(ledger) == 1 else None
     expected = {"alembic_version", "memory_items"}
-    if revision in (EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION):
+    if revision in (EVOLUTION, HYBRID, PROFILE_FIELDS, PROFILE_DOCUMENT, REVISION):
         expected.add("memory_user_settings")
+    if revision == REVISION:
+        expected.update(
+            {
+                "memory_audit_events",
+                "memory_deletion_receipts",
+                "memory_consolidation_runs",
+                "memory_ops_incidents",
+                "memory_eval_runs",
+            }
+        )
     if (
         revision not in REVISIONS[1:]
         or objects != expected
@@ -232,9 +245,11 @@ def version(connection: Connection) -> str:
     """)
     ).one_or_none()
     if vector_shape != (
-        "vector(1024)" if revision in (HYBRID, PROFILE_FIELDS, REVISION) else "vector(1536)",
-        revision in (HYBRID, PROFILE_FIELDS, REVISION),
-        revision in (EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION),
+        "vector(1024)"
+        if revision in (HYBRID, PROFILE_FIELDS, PROFILE_DOCUMENT, REVISION)
+        else "vector(1536)",
+        revision in (HYBRID, PROFILE_FIELDS, PROFILE_DOCUMENT, REVISION),
+        revision in (EVOLUTION, HYBRID, PROFILE_FIELDS, PROFILE_DOCUMENT, REVISION),
     ):
         raise ConfigurationError("Unexpected Memory vector or index schema")
     return revision
@@ -264,7 +279,13 @@ def migration_transaction():
 
 def derived_vectors(backup_count: int | None, backup_digest: str | None, clear: bool) -> str:
     with migration_transaction() as connection:
-        if version(connection) not in (EVOLUTION, HYBRID, PROFILE_FIELDS, REVISION):
+        if version(connection) not in (
+            EVOLUTION,
+            HYBRID,
+            PROFILE_FIELDS,
+            PROFILE_DOCUMENT,
+            REVISION,
+        ):
             raise ConfigurationError("Expected Memory write pipeline or hybrid search revision")
         if clear:
             connection.exec_driver_sql("LOCK TABLE memory_items IN ACCESS EXCLUSIVE MODE")
@@ -291,7 +312,7 @@ def derived_vectors(backup_count: int | None, backup_digest: str | None, clear: 
 
 
 def migrate(mode: str, start: str | None = None, target: str | None = None) -> str:
-    target = target or (PROFILE_FIELDS if mode == "downgrade" else REVISION)
+    target = target or (PROFILE_DOCUMENT if mode == "downgrade" else REVISION)
     if (start is not None and start not in REVISIONS) or target not in REVISIONS:
         raise ConfigurationError("Unknown Memory migration range")
     if mode == "apply-sql":

@@ -5,14 +5,20 @@ import { UiButton } from "@/components/ui/button";
 import { memoryTagLabel, memoryTypes, type MemoryItem } from "@/contracts/memory";
 
 export type MemoryEdit =
-  { kind: "新增记忆" } | { kind: "编辑记忆" | "续期" | "删除记忆"; item: MemoryItem };
+  | { kind: "新增记忆" }
+  | {
+      kind: "编辑记忆" | "续期" | "删除记忆";
+      item: Omit<MemoryItem, "scope_level"> & { scope_level: "workspace" | "user" };
+    };
 export function MemoryEditor({
   editor,
+  governance = false,
   onClose,
   onSave,
   returnFocus,
 }: {
   editor: MemoryEdit;
+  governance?: boolean;
   onClose: () => void;
   onSave: (body: Record<string, unknown>) => Promise<void>;
   returnFocus: () => HTMLElement | null;
@@ -58,6 +64,9 @@ export function MemoryEditor({
           : renew
             ? { valid_to, reactivate: true }
             : {
+                ...(governance && editor.kind === "新增记忆"
+                  ? { scope_level: String(data.get("scope_level") ?? "user") }
+                  : {}),
                 content: content.trim(),
                 memory_type: kind,
                 entity_tags: tags,
@@ -100,10 +109,20 @@ export function MemoryEditor({
         {(renew || remove) && <div className="memory-item-preview">{item?.content}</div>}
         {remove ? (
           <p className="memory-confirm-copy">
-            删除后，这条记忆将移出列表。如有被替代的上一版，将同时恢复。
+            删除后不可恢复。系统会清零整条版本链的原文、依据、标签和向量，使派生摘要失效，并出具删除回执。脱敏指纹保留用于
+            90 天内拦截自动重抽。
           </p>
         ) : (
           <>
+            {governance && editor.kind === "新增记忆" && (
+              <label className="ui-field">
+                使用范围
+                <select className="ui-input" name="scope_level">
+                  <option value="user">个人</option>
+                  <option value="workspace">工作区</option>
+                </select>
+              </label>
+            )}
             {!renew && (
               <div className="ui-field">
                 <div className="memory-field-label">

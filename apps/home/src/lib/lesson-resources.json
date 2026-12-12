@@ -823,13 +823,35 @@
   {
     "number": 35,
     "title": "MemoryOps：记忆可观测管理、评测调优、演化与遗忘",
-    "description": "MemoryOps 可观测管理、演化与遗忘机制的 SDD 需求打磨与 ROI 技术方案评审复盘。",
+    "description": "沿六个环节追踪记忆上报，拆解 JEV 在回答后和写入前的决策，学习记忆如何演化与遗忘，并用三组对照评测业务价值。",
     "artifacts": [
+      {
+        "id": "technical-design",
+        "title": "MemoryOps · 技术方案",
+        "source": "mai-specs/961-lesson-35-memoryops-self-evolution/design/TECH_DESIGN.html",
+        "href": "/resources/lessons/35/technical-design.html",
+        "markdown": {
+          "source": "mai-specs/961-lesson-35-memoryops-self-evolution/design/TECH_DESIGN.md",
+          "href": "/resources/lessons/35/technical-design.md"
+        }
+      },
+      {
+        "id": "ui-prototype",
+        "title": "记忆运维台 · 交互原型",
+        "source": "mai-specs/961-lesson-35-memoryops-self-evolution/design/document/ui-prototype.html",
+        "href": "/resources/lessons/35/ui-prototype.html"
+      },
       {
         "id": "sdd-retrospective",
         "title": "第 35 课 · SDD 全链路踩坑与调优复盘",
         "source": "mai-specs/961-lesson-35-memoryops-self-evolution/review/sdd_retrospective.html",
         "href": "/resources/lessons/35/sdd-retrospective.html"
+      }
+    ],
+    "assets": [
+      {
+        "source": "mai-specs/961-lesson-35-memoryops-self-evolution/design/memoryops-architecture.svg",
+        "href": "/resources/lessons/35/memoryops-architecture.svg"
       }
     ]
   }

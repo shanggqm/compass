@@ -19,7 +19,7 @@ const entries = [
   ["module.admin.runs", "运行与调度入口", "both"],
   ["module.admin.quality", "质量与发布入口", "both"],
   ["module.admin.security", "安全与审计入口", "both"],
-  ["module.admin.memory", "记忆与资产入口", "both"],
+  ["module.admin.memory", "MemoryOps 管理入口", "both"],
   ["module.admin.organization", "组织设置入口", "tenant"],
   ["workspaces.read", "查看空间", "both"],
   ["workspaces.write", "管理空间", "tenant"],

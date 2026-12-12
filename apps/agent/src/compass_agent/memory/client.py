@@ -2,17 +2,31 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from functools import partial
+from functools import cache, partial
 from typing import Literal
 from uuid import UUID
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from compass_agent.documents.embeddings import EmbeddingUnavailable, embed
+from compass_agent.documents.embeddings import (
+    EmbeddingFailure,
+    EmbeddingProbe,
+    EmbeddingStage,
+    EmbeddingUnavailable,
+    active_embedding_probe,
+    embed,
+    valid_vector,
+)
 from compass_agent.schemas import TenantScope, TrustedContext
 from compass_agent.settings import Settings
+
+
+@cache
+def memory_tls_context():
+    return httpx.create_ssl_context(trust_env=False)
+
 
 MEMORY_TIMEOUT_SECONDS = 1.5
 MEMORY_TOOL_NAMES = ("memory_save", "memory_forget", "memory_search", "memory_get")
@@ -104,6 +118,164 @@ class MemoryServiceError(Exception):
         super().__init__("memory_service_error")
 
 
+class SearchDiagnostics(BaseModel):
+    """Whitelisted, per-call measurements for restricted snapshots only."""
+
+    model_config = ConfigDict(
+        validate_assignment=True, revalidate_instances="always", extra="forbid"
+    )
+    embedding_outcome: EmbeddingFailure | Literal["ok", "budget_limited"] | None = None
+    embedding_failure_stage: EmbeddingStage | Literal["budget"] | None = None
+    embedding_config_ms: int | None = Field(default=None, ge=0)
+    embedding_provider_ms: int | None = Field(default=None, ge=0)
+    embedding_validation_ms: int | None = Field(default=None, ge=0)
+    fallback_started: bool = False
+    memory_read_count: int = Field(default=0, ge=0, le=2)
+
+
+def search_window(remaining: float, configured: float) -> tuple[float, float, float]:
+    """Leave room for one Memory read even when the tool budget is nearly spent."""
+    total = min(remaining, configured + MEMORY_TIMEOUT_SECONDS)
+    if total <= 0:
+        raise MemoryServiceError()
+    vector_wait = max(0.0, min(configured, total - MEMORY_TIMEOUT_SECONDS))
+    return total, vector_wait, max(0.0, vector_wait - 0.1)
+
+
+def _failure(error: Exception, stage: EmbeddingStage) -> EmbeddingFailure:
+    cause = error.__cause__ or error
+    if isinstance(cause, (TimeoutError, httpx.TimeoutException)):
+        return "timeout"
+    if isinstance(error, EmbeddingUnavailable):
+        if str(error) == "select_one_enabled_openai_provider":
+            return "unconfigured"
+        if str(error).startswith("openai_http_"):
+            return "provider_rejected"
+    if isinstance(error, SQLAlchemyError) or stage == "config":
+        return "config_error"
+    if isinstance(cause, httpx.HTTPError):
+        return "transport_error"
+    return "invalid_response"
+
+
+async def _search_vector(client, query, deadline, guard, diagnostics: SearchDiagnostics):
+    clock = asyncio.get_running_loop().time
+
+    def before_send():
+        guard()
+        if clock() >= deadline:
+            raise TimeoutError()
+
+    probe = EmbeddingProbe(before_send)
+    token = active_embedding_probe.set(probe)
+    try:
+        async with asyncio.timeout_at(deadline):
+            before_send()
+            vector = await client.vector(query, deadline - clock())
+            if clock() >= deadline:
+                raise TimeoutError()
+            if vector is not None and not valid_vector(vector):
+                probe.stage = "validation"
+                probe.failure = "invalid_response"
+                vector = None
+    except TimeoutError:
+        probe.failure = "timeout"
+        vector = None
+    finally:
+        active_embedding_probe.reset(token)
+        probe.mark()
+
+    diagnostics.embedding_config_ms = probe.elapsed_ms.get("config")
+    diagnostics.embedding_provider_ms = probe.elapsed_ms.get("provider")
+    diagnostics.embedding_validation_ms = probe.elapsed_ms.get("validation")
+    if vector is None:
+        diagnostics.embedding_outcome = probe.failure or "invalid_response"
+        diagnostics.embedding_failure_stage = probe.stage
+    else:
+        diagnostics.embedding_outcome = "ok"
+    return vector
+
+
+async def timed_hybrid_search(
+    client,
+    *,
+    query,
+    memory_types,
+    as_of,
+    limit,
+    budget,
+    remaining=float("inf"),
+    check=None,
+    diagnostics: SearchDiagnostics | None = None,
+):
+    """Budget caps embedding only. All work also shares the caller's absolute deadline."""
+    clock = asyncio.get_running_loop().time
+    started = clock()
+    total, vector_wait, fallback_delay = search_window(remaining, budget)
+    deadline = started + total
+    trace = diagnostics if diagnostics is not None else SearchDiagnostics()
+
+    def guard():
+        if check:
+            check()
+        if clock() >= deadline:
+            raise TimeoutError()
+
+    async def read(vector, *, speculative=False):
+        guard()
+        trace.memory_read_count += 1
+        trace.fallback_started = speculative or trace.fallback_started
+        sent = clock()
+        response = await client.hybrid_search(
+            query=query, memory_types=memory_types, as_of=as_of, embedding=vector, limit=limit
+        )
+        return response, round(1000 * (clock() - sent))
+
+    tasks = []
+    try:
+        async with asyncio.timeout_at(deadline):
+            fallback = None
+            if vector_wait:
+                embedding = asyncio.create_task(
+                    _search_vector(client, query, started + vector_wait, guard, trace)
+                )
+                tasks.append(embedding)
+                ready, _ = await asyncio.wait(
+                    [embedding], timeout=max(0.0, started + fallback_delay - clock())
+                )
+                if not ready:
+                    fallback = asyncio.create_task(read(None, speculative=True))
+                    tasks.append(fallback)
+                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                    if fallback.done():
+                        fallback.result()  # A known denial or service failure wins the race.
+                vector = await embedding
+                embedding_ms = round(1000 * (clock() - started))
+            else:
+                vector, embedding_ms = None, 0
+                trace.embedding_outcome = "budget_limited"
+                trace.embedding_failure_stage = "budget"
+
+            if vector is None and fallback is not None:
+                result, search_ms = await fallback
+            else:
+                if fallback is not None:
+                    fallback.cancel()
+                    await asyncio.gather(fallback, return_exceptions=True)
+                    if not fallback.cancelled():
+                        fallback.result()  # A denial may have arrived during cancellation.
+                result, search_ms = await read(vector)
+            guard()
+            return result, embedding_ms, search_ms, round(1000 * (clock() - started))
+    except TimeoutError as exc:
+        raise MemoryServiceError() from exc
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 class MemoryServiceClient:
     def __init__(
         self,
@@ -148,13 +320,24 @@ class MemoryServiceClient:
         )
 
     async def vector(self, text: str, timeout: float):
+        probe = active_embedding_probe.get()
         if self._embed_texts is None:
+            if probe:
+                probe.stage, probe.failure = "config", "unconfigured"
             return None
         try:
             async with asyncio.timeout(timeout):
                 vectors = await self._embed_texts([text])
+                if not isinstance(vectors, list) or len(vectors) != 1:
+                    raise EmbeddingUnavailable("invalid_openai_vectors")
                 return vectors[0]
-        except (TimeoutError, EmbeddingUnavailable, SQLAlchemyError):
+        except (TimeoutError, EmbeddingUnavailable, SQLAlchemyError, httpx.HTTPError) as exc:
+            if probe:
+                probe.failure = _failure(exc, probe.stage)
+                if probe.failure in {"config_error", "unconfigured"}:
+                    probe.stage = "config"
+                elif probe.failure == "invalid_response":
+                    probe.stage = "validation"
             return None
 
     async def _request(self, method, path, response_type, payload=None, *, params=None):
@@ -166,6 +349,7 @@ class MemoryServiceClient:
                     headers=self._headers,
                     transport=self._transport,
                     trust_env=False,
+                    verify=memory_tls_context(),
                     timeout=MEMORY_TIMEOUT_SECONDS,
                 ) as client,
             ):

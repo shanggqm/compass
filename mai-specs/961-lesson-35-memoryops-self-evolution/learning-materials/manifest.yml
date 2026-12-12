@@ -1,0 +1,42 @@
+id: lesson-35-memoryops
+title: "第 35 课 · MemoryOps——记忆可观测管理、评测调优、演化与遗忘"
+status: released
+source: https://github.com/shanggqm/compass/tree/lesson-35-checkpoint-20261213/mai-specs/961-lesson-35-memoryops-self-evolution
+base: lesson-34-checkpoint-20261211
+checkpoint: lesson-35-checkpoint-20261213
+entry: README.md
+checksums: SHA256SUMS
+files:
+  - path: EVALUATION.md
+    bytes: 8145
+    sha256: f169be6105565e4f93958a5d75446725250aa1738effdb8ffd8245636ec7ac23
+  - path: GUIDE.md
+    bytes: 18011
+    sha256: a780a4127b51e881fd32172ee8fc44cb140d6d3178bc4825812f9bb0efa5c543
+  - path: PRD.md
+    bytes: 20476
+    sha256: 4eba1569d63503063918a5086024b92bd52bc83c1039294d32d338d0b8b5074b
+  - path: README.md
+    bytes: 2054
+    sha256: fb74282526dbf82a56415fa199eacaf8ab10e51c461316fb71af1bf0e9d5c5d6
+  - path: REPLAY.md
+    bytes: 7952
+    sha256: 6defbebf1b9470f05b1d549aed6777c9cbcbf2d92896b0686252601619fca71a
+  - path: TECH_DESIGN.html
+    bytes: 937767
+    sha256: e031d9094ecf1f8bed4526daec2971c7b1fa9f52548ec671bf02d48e8f7aff5a
+  - path: TECH_DESIGN.md
+    bytes: 75926
+    sha256: 76f4a9c5e29afa4e67d602e0385e2d33ce7ec98ca16acb8c17c066db343c6b4e
+  - path: UI_PROTOTYPE.html
+    bytes: 155834
+    sha256: cb3ea3fbb279d6c825a8c8fd46cce543e2c1a5ad969a32a566e1856cd7288ec5
+  - path: visuals/memory-evolution-flow.png
+    bytes: 1349003
+    sha256: 40cff4041c0069f54ed588ed8c30a88fd749b1d3909d3c2ebe00a73507703b5e
+  - path: visuals/memory-forgetting-flow.jpg
+    bytes: 426564
+    sha256: 538ee513433371aa02daff25726a0f2730def03665b0d867e148b2e3c5c09c49
+  - path: visuals/memoryops-architecture.svg
+    bytes: 7298
+    sha256: 828f760b5b9c58a52065ae0dbf9615743123dd14a458579f32d7ec7e88ae908d
